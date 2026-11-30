@@ -42,15 +42,6 @@ RODAPE_DE_VERBO = "except _ErroFlowa as _e:\n    print(_ss(f'erro: {_e}'))\n    
 
 
 
-def _porta_esta_livre(porta: int) -> bool:
-    with socket.socket() as s:
-        try:
-            s.bind(("127.0.0.1", porta))
-            return True
-        except OSError:
-            return False
-
-
 def _navegador_responde(porta: int) -> bool:
     try:
         with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/version", timeout=1) as r:
@@ -76,8 +67,27 @@ def _navegador_do_perfil() -> int | None:
         with urllib.request.urlopen(f"http://127.0.0.1:{int(porta)}/json/version", timeout=1) as r:
             endereco = json.loads(r.read()).get("webSocketDebuggerUrl", "")
     except (OSError, ValueError):
-        return None
+        return _porta_aberta_pelo_processo()
     return int(porta) if caminho.startswith("/devtools/browser/") and endereco.endswith(caminho) else None
+
+
+def _porta_aberta_pelo_processo() -> int | None:
+    """Sem o arquivo da porta (navegador aberto com porta fixa não o grava): vale a porta em que o PRÓPRIO processo
+    do nosso perfil está escutando. Outro programa ocupando uma porta não passa por aqui."""
+    pid = _pid_do_perfil()
+    if not pid:
+        return None
+    saida = subprocess.run(["lsof", "-nP", "-a", "-p", str(pid), "-iTCP", "-sTCP:LISTEN", "-Fn"], capture_output=True, text=True).stdout
+    for linha in saida.splitlines():
+        if linha.startswith("n127.0.0.1:"):
+            porta = int(linha.rsplit(":", 1)[1])
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/version", timeout=1) as r:
+                    if r.status == 200:
+                        return porta
+            except OSError:
+                continue
+    return None
 
 
 def _pid_do_perfil() -> int | None:
@@ -107,12 +117,9 @@ def _abrir_ou_adotar() -> str:
     vivo = _navegador_do_perfil()
     if vivo:
         return _registrar(vivo, _pid_do_perfil())
-    registro = _navegador_registrado()
-    # Reabre na porta de antes quando ela está livre (o servidor MCP já ligado continua valendo); senão o navegador escolhe.
-    porta = registro["porta"] if registro and _porta_esta_livre(registro["porta"]) else 0
     (config.PERFIL_DO_NAVEGADOR / "DevToolsActivePort").unlink(missing_ok=True)
     processo = subprocess.Popen(
-        [config.NAVEGADOR, f"--remote-debugging-port={porta}", f"--user-data-dir={config.PERFIL_DO_NAVEGADOR}",
+        [config.NAVEGADOR, f"--remote-debugging-port=0", f"--user-data-dir={config.PERFIL_DO_NAVEGADOR}",
          "--no-first-run", "--no-default-browser-check", "--renderer-process-limit=1", "about:blank"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
     )

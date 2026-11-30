@@ -154,7 +154,7 @@ Flowa Browser runs on the browser-harness engine, but the evaluation above measu
 
 ## Tests
 
-56 end-to-end tests against an isolated headless browser: reading, actions, iframes, dialogs, network, console, emulation, tabs, safety locks and password handling.
+57 end-to-end tests against an isolated headless browser: reading, actions, iframes, dialogs, network, console, emulation, tabs, safety locks and password handling.
 
 ```bash
 uv venv && uv pip install -e ".[dev]" && .venv/bin/python -m pytest

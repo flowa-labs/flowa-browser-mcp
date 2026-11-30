@@ -200,3 +200,50 @@ def test_navegador_dedicado_e_adotado_e_porta_falsa_e_recusada(tmp_path):
             falso.shutdown()
         time.sleep(1)
         shutil.rmtree(casa, ignore_errors=True)  # pasta criada só por este teste
+
+
+def test_navegador_reabre_depois_de_fechado_e_adota_o_de_porta_fixa(tmp_path):
+    """Dois casos que travavam: abrir de novo depois de fechar, e um navegador já aberto sem o arquivo da porta."""
+    import os
+    import shutil
+    import subprocess
+    import sys
+    import time
+
+    casa = ambiente.PASTA_CURTA / f"re{os.getpid()}"
+    atalho = tmp_path / "navegador.sh"
+    atalho.write_text(f'#!/bin/sh\nexec "{ambiente.NAVEGADOR_BIN}" --headless=new "$@"\n')
+    atalho.chmod(0o755)
+    env = {**os.environ, "FLOWA_BROWSER_HOME": str(casa), "FLOWA_BROWSER_BIN": str(atalho)}
+    env.pop("FLOWA_BROWSER_CDP_URL", None)
+
+    def cli(*args):
+        return subprocess.run([sys.executable, "-m", "flowa_browser.cli", *args], capture_output=True, text=True, env=env, timeout=60).stdout
+
+    def url(saida):
+        return next(p for p in saida.split() if p.startswith("http://127.0.0.1:"))
+
+    fixo = None
+    try:
+        url(cli("navegador"))
+        assert "fechado" in cli("navegador", "fechar")
+        time.sleep(2)
+        url(cli("navegador"))  # reabrir
+        cli("navegador", "fechar")
+        time.sleep(2)
+        porta = __import__("socket").socket()
+        porta.bind(("127.0.0.1", 0))
+        numero = porta.getsockname()[1]
+        porta.close()
+        perfil = casa / ("perfil-chrome" if "flowa_browser" == "ultra" else "perfil-navegador")
+        fixo = subprocess.Popen([str(atalho), f"--remote-debugging-port={numero}", f"--user-data-dir={perfil}", "about:blank"],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        time.sleep(5)
+        (perfil / "DevToolsActivePort").unlink(missing_ok=True)
+        assert url(cli("navegador")) == f"http://127.0.0.1:{numero}"
+    finally:
+        cli("navegador", "fechar")
+        if fixo and fixo.poll() is None:
+            fixo.terminate()
+        time.sleep(1)
+        shutil.rmtree(casa, ignore_errors=True)  # pasta criada só por este teste
