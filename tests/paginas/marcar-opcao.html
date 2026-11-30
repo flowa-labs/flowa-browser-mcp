@@ -1,0 +1,38 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Preferences form</title>
+<!-- Exercita: lista com duas perguntas Sim/Não, rádio nativo dentro de label.item-radio, opções "Yes"/"No" repetidas e a
+     pergunta como título solto. O campo da 1ª pergunta tem display:none e o da 2ª fica com opacity 0 e aria-hidden por
+     cima do rótulo: nos dois o campo não entra na leitura. -->
+<style>
+body{font:16px sans-serif;margin:0}
+.list{width:480px;margin:20px}
+.item{display:block;padding:12px;border-bottom:1px solid #ddd;position:relative}
+.item-divider{background:#eee;font-weight:bold}
+label.item-radio{cursor:pointer}
+#q1 input{display:none}
+#q2 input{position:absolute;left:0;top:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.radio-icon{float:right}
+input:checked ~ .radio-icon::after{content:"\2713"}
+</style>
+<div class="list">
+  <div class="item item-divider">Do you agree to receive product updates?</div>
+  <div id="q1">
+    <label class="item item-radio"><input type="radio" name="updates" value="Yes"><div class="item-content">Yes</div><i class="radio-icon"></i></label>
+    <label class="item item-radio"><input type="radio" name="updates" value="No"><div class="item-content">No</div><i class="radio-icon"></i></label>
+  </div>
+  <div class="item item-divider">Would you like a copy of your answers sent to you?</div>
+  <div id="q2">
+    <label class="item item-radio"><input type="radio" name="copy" value="Yes" aria-hidden="true"><div class="item-content">Yes</div><i class="radio-icon"></i></label>
+    <label class="item item-radio"><input type="radio" name="copy" value="No" aria-hidden="true"><div class="item-content">No</div><i class="radio-icon"></i></label>
+  </div>
+</div>
+<p id="status" role="status">nada marcado</p>
+<script>
+let primeiro = '';
+// Registra se o primeiro clique veio do mouse de verdade (isTrusted) ou de um element.click() em script.
+document.addEventListener('click', (e) => { if (!primeiro) primeiro = e.isTrusted ? 'real' : 'script'; }, true);
+const valor = (nome) => (document.querySelector('input[name=' + nome + ']:checked') || {value: '-'}).value;
+document.addEventListener('change', () => {
+  document.getElementById('status').textContent =
+    'updates=' + valor('updates') + ' | copy=' + valor('copy') + ' | primeiro clique: ' + primeiro;
+});
+</script></html>

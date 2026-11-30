@@ -1,0 +1,11 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Arquivo escondido</title>
+<!-- Exercita: área "arraste a foto ou clique aqui" com o campo de arquivo escondido (display:none), como no painel
+     da Tray e em outros uploaders: o campo fica fora da árvore de acessibilidade. -->
+<div id="zona" style="width:300px;height:120px;border:2px dashed #888">Arraste a foto ou clique aqui
+  <input type="file" id="campo" accept="image/png,image/jpeg" style="display:none"></div>
+<p id="r" role="status">nada escolhido</p>
+<script>
+document.getElementById('zona').addEventListener('click',()=>document.getElementById('campo').click());
+document.getElementById('campo').addEventListener('change',e=>{
+  document.getElementById('r').textContent='escolhido: '+(e.target.files[0]||{}).name});
+</script></html>

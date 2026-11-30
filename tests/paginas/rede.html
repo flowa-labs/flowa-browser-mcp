@@ -1,0 +1,9 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rede</title>
+<!-- Exercita: chamadas fetch, erro do servidor e erro no console. -->
+<button onclick="fetch('/api/eco?produto=42&api_key=abc').then(r=>r.json()).then(j=>document.getElementById('r').textContent='eco '+j.parametros.produto)">Buscar</button>
+<button onclick="fetch('/api/erro').then(r=>document.getElementById('r').textContent='status '+r.status)">Falhar</button>
+<button onclick="fetch('/api/eco',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pedido:7})}).then(r=>r.json()).then(j=>document.getElementById('r').textContent='enviado '+j.corpo)">Gravar</button>
+<button onclick="document.getElementById('r').textContent=innerWidth+' '+(/Mobile/.test(navigator.userAgent)?'movel':'mesa')">Medir tela</button>
+<button onclick="const t=performance.now();fetch('/api/eco?x='+Math.random()).then(()=>document.getElementById('r').textContent='levou '+Math.round(performance.now()-t)+' ms')">Cronometrar</button>
+<button onclick="console.error('falha de teste no console')">Registrar erro</button>
+<p id="r" role="status">nada</p></html>

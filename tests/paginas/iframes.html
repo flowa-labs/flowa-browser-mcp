@@ -1,0 +1,7 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Iframes</title>
+<!-- Exercita: iframe da mesma origem e iframe de outra origem (outro processo). -->
+<h1>Página com iframes</h1>
+<div style="height:120px"></div>
+<iframe id="mesma" src="/iframe-dentro.html" width="400" height="120" title="mesma origem"></iframe>
+<iframe id="outra" width="400" height="120" title="outra origem"></iframe>
+<script>document.getElementById('outra').src = location.origin.replace('127.0.0.1', 'localhost') + '/iframe-dentro.html';</script></html>

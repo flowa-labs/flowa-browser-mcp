@@ -1,0 +1,74 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Variantes de escolha</title>
+<!-- Exercita marcar_opcao além da lista simples: role=radio com aria-checked (um deles atualiza com atraso e outro nunca marca),
+     caixas nativas, resposta sensível, opção coberta, trecho de pergunta ambíguo, resposta repetida e texto sem controle depois. -->
+<style>
+body{font:16px sans-serif;margin:20px}
+.q{margin:14px 0;position:relative;max-width:480px}
+[role=radio]{display:inline-block;padding:6px 12px;border:1px solid #888;margin-right:6px;cursor:pointer}
+[role=radio][aria-checked=true]{background:#cde}
+.cobre{position:absolute;inset:0;background:rgba(255,255,255,.01)}
+</style>
+<div class="q" data-chave="contato"><p>Preferred contact method</p>
+  <div role="radiogroup"><div role="radio" aria-checked="false" tabindex="0">Email</div><div role="radio" aria-checked="false" tabindex="0">Phone</div></div></div>
+<div class="q" data-chave="dados"><p>Share my data with partners</p>
+  <div role="radiogroup"><div role="radio" aria-checked="false" tabindex="0">Yes</div><div role="radio" aria-checked="false" tabindex="0">No</div></div></div>
+<div class="q" data-chave="boletim"><p>Subscribe to the newsletter (slow)</p>
+  <div role="radiogroup" data-atraso="300"><div role="radio" aria-checked="false" tabindex="0">Yes</div><div role="radio" aria-checked="false" tabindex="0">No</div></div></div>
+<div class="q" data-chave="trava"><p>Locked question</p>
+  <div role="radiogroup" data-trava="1"><div role="radio" aria-checked="false" tabindex="0">Yes</div><div role="radio" aria-checked="false" tabindex="0">No</div></div></div>
+<div class="q" data-chave="dias"><p>Which days work for you?</p>
+  <label><input type="checkbox" value="Monday"> Monday</label>
+  <label><input type="checkbox" value="Tuesday"> Tuesday</label>
+  <label><input type="checkbox" value="Friday"> Friday</label></div>
+<div class="q" data-chave="pagamento"><p>Payment option</p>
+  <label><input type="radio" name="pagamento" value="agora"> Pay now</label>
+  <label><input type="radio" name="pagamento" value="depois"> Pay later</label></div>
+<div class="q" data-chave="tamanho"><p>Delivery size</p>
+  <label><input type="radio" name="tamanho" value="P"> Small</label>
+  <label><input type="radio" name="tamanho" value="G"> Large</label>
+  <div class="cobre" id="cobre"></div></div>
+<div class="q" data-chave="plano1"><p>Select your plan</p>
+  <label><input type="radio" name="plano1" value="basic"> Basic</label><label><input type="radio" name="plano1" value="pro"> Pro</label></div>
+<div class="q" data-chave="plano2"><p>Select your plan</p>
+  <label><input type="radio" name="plano2" value="basic"> Basic</label><label><input type="radio" name="plano2" value="pro"> Pro</label></div>
+<div class="q" data-chave="desconto-e-upgrade">
+  <p>Are you eligible for the student discount?</p>
+  <label><input type="radio" name="desconto" value="Yes"> Yes</label><label><input type="radio" name="desconto" value="No"> No</label>
+  <p>Are you eligible for the free upgrade?</p>
+  <label><input type="radio" name="upgrade" value="Yes"> Yes</label><label><input type="radio" name="upgrade" value="No"> No</label></div>
+<div class="q" data-chave="cor"><p>Pick a color</p>
+  <label><input type="radio" name="cor" value="1"> Red</label><label><input type="radio" name="cor" value="2"> Red</label><label><input type="radio" name="cor" value="3"> Blue</label></div>
+<div class="q" data-chave="noticias"><p>Prefere receber as notícias por e-mail?</p>
+  <div role="radiogroup"><div role="radio" aria-checked="false" tabindex="0">Sim</div><div role="radio" aria-checked="false" tabindex="0">Não</div></div></div>
+<div class="q" data-chave="oculto"><p>Hidden option question</p>
+  <label><input type="radio" name="oculto" value="1"> Public</label><label style="display:none"><input type="radio" name="oculto" value="2"> Secret</label></div>
+<div class="q" data-chave="apagar"><p>Delete my account?</p>
+  <label><input type="radio" name="apagar" value="Yes"> Yes</label><label><input type="radio" name="apagar" value="No"> No</label></div>
+<div class="q" data-chave="enviar"><p>Please submít your application now?</p>
+  <label><input type="radio" name="enviar" value="Yes"> Yes</label><label><input type="radio" name="enviar" value="No"> No</label></div>
+<div class="q" data-chave="etapa"><p>Final step</p>
+  <label><input type="radio" name="etapa" value="s"> Submit</label><label><input type="radio" name="etapa" value="l"> Later</label></div>
+<div class="q" data-chave="termos"><p>Legal agreement</p>
+  <label style="display:inline-block"><input type="radio" name="termos" value="1"> Accept <a href="#termos-texto" style="display:inline-block;width:300px">terms</a></label></div>
+<div class="q" data-chave="conta">Do you want to <b>delete</b> your account? <label><input type="radio" name="conta" value="Yes">Yes</label></div>
+<div class="q" data-chave="faxina"><p>Clean up the workspace?</p>
+  <label><input type="radio" name="faxina" value="Yes" aria-label="Yes, delete everything"> Yes</label><label><input type="radio" name="faxina" value="No"> No</label></div>
+<div class="q" data-chave="arquivar"><p>Archive the old files?</p>
+  <label><input type="radio" name="arquivar" value="Yes" title="Publish to production"> Yes</label><label><input type="radio" name="arquivar" value="No"> No</label></div>
+<p>Footer note: the choices above are final.</p>
+<p id="status" role="status">nada marcado</p>
+<script>
+const relato = document.getElementById('status');
+const log = () => {
+  const partes = [...document.querySelectorAll('[data-chave]')].map((g) => g.dataset.chave + '=' +
+    ([...g.querySelectorAll('input:checked,[aria-checked=true]')].map((x) => x.value || x.textContent.trim()).join(',') || '-'));
+  relato.textContent = partes.join(' | ');
+};
+document.querySelectorAll('[role=radiogroup]').forEach((g) => g.addEventListener('click', (e) => {
+  const r = e.target.closest('[role=radio]');
+  if (!r || g.dataset.trava) return;  // a pergunta travada ignora o clique
+  const marcar = () => { g.querySelectorAll('[role=radio]').forEach((x) => x.setAttribute('aria-checked', String(x === r))); log(); };
+  g.dataset.atraso ? setTimeout(marcar, Number(g.dataset.atraso)) : marcar();
+}));
+document.addEventListener('change', log);
+</script></html>

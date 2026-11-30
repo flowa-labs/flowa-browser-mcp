@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://flowa-labs.github.io/flowa-browser-mcp/sitemap.xml

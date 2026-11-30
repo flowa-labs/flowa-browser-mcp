@@ -1,0 +1,23 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Rolagem suave</title>
+<!-- Exercita o clique em alvo fora da tela numa página com scroll-behavior:smooth: scrollIntoView sem behavior:'instant'
+     rola com animação e a medida da posição sairia antes da rolagem acabar. -->
+<style>
+html{scroll-behavior:smooth}
+body{font:16px sans-serif;margin:20px}
+.espaco{height:4000px}
+.op{padding:6px;cursor:pointer;display:inline-block}
+label{display:inline-block;padding:6px}
+label input{position:absolute;opacity:0}
+</style>
+<div class="espaco">espaço</div>
+<p>Subscribe to updates</p>
+<label><input type="radio" name="avisos" value="Yes" aria-hidden="true">Yes</label>
+<label><input type="radio" name="avisos" value="No" aria-hidden="true">No</label>
+<div class="op">Alvo distante da lista</div>
+<div class="espaco">fim</div>
+<p id="status" role="status">nada marcado</p>
+<script>
+const relato = document.getElementById('status');
+document.addEventListener('change', () => { relato.textContent = 'avisos=' + document.querySelector('input[name=avisos]:checked').value; });
+document.querySelector('.op').addEventListener('click', (e) => { relato.textContent = 'escolhido: ' + e.target.textContent; });
+</script></html>

@@ -1,0 +1,11 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Login</title>
+<!-- Exercita: a ação senha (valor lido da lista liberada pelo dono, nunca mostrado). A página só diz se a senha confere. -->
+<label>Usuário <input id="u" name="usuario"></label>
+<label>Senha <input id="s" type="password" name="senha"></label>
+<button id="b">Entrar</button>
+<p id="r" role="status">fora</p>
+<script>
+document.getElementById('b').addEventListener('click', () => {
+  document.getElementById('r').textContent = document.getElementById('s').value === 'segredo-teste-123' ? 'senha certa' : 'senha errada';
+});
+</script></html>

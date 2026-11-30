@@ -1,0 +1,38 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Perguntas de outro tipo</title>
+<!-- Exercita a recusa de marcar_opcao quando a pergunta citada é respondida por OUTRO campo (select, texto) e a próxima pergunta
+     é Sim/Não, e o corte do grupo em listas soltas (caixas e role=radio sem radiogroup, rótulos diferentes em cada pergunta). -->
+<style>
+body{font:16px sans-serif;margin:20px}
+.q{margin:14px 0;max-width:480px}
+[role=radio]{display:inline-block;padding:6px 12px;border:1px solid #888;margin-right:6px;cursor:pointer}
+[role=radio][aria-checked=true]{background:#cde}
+</style>
+<div class="q"><p>Country of residence</p><select><option>Brazil</option><option>USA</option></select></div>
+<div class="q" data-chave="maior"><p>Are you over 18 years old?</p>
+  <label><input type="radio" name="maior" value="Yes"> Yes</label><label><input type="radio" name="maior" value="No"> No</label></div>
+<div class="q"><p>Your full name</p><input type="text" id="nome"></div>
+<div class="q" data-chave="politica"><p>Do you accept the policy?</p>
+  <label><input type="radio" name="politica" value="Yes"> Yes</label><label><input type="radio" name="politica" value="No"> No</label></div>
+<div class="q" data-chave="extras">
+  <p>Pick toppings</p>
+  <label><input type="checkbox" value="Cheese"> Cheese</label><label><input type="checkbox" value="Olives"> Olives</label>
+  <p>Pick sides</p>
+  <label><input type="checkbox" value="Fries"> Fries</label><label><input type="checkbox" value="Salad"> Salad</label></div>
+<div class="q" data-chave="viagem">
+  <p>Seat preference</p>
+  <div role="radio" data-g="assento" aria-checked="false" tabindex="0">Aisle</div><div role="radio" data-g="assento" aria-checked="false" tabindex="0">Window</div>
+  <p>Meal preference</p>
+  <div role="radio" data-g="refeicao" aria-checked="false" tabindex="0">Chicken</div><div role="radio" data-g="refeicao" aria-checked="false" tabindex="0">Fish</div></div>
+<p id="status" role="status">nada marcado</p>
+<script>
+const relato = document.getElementById('status');
+const log = () => {
+  relato.textContent = [...document.querySelectorAll('[data-chave]')].map((g) => g.dataset.chave + '=' +
+    ([...g.querySelectorAll('input:checked,[aria-checked=true]')].map((x) => x.value || x.textContent.trim()).join(',') || '-')).join(' | ');
+};
+document.querySelectorAll('[role=radio]').forEach((r) => r.addEventListener('click', () => {
+  document.querySelectorAll('[role=radio][data-g=' + r.dataset.g + ']').forEach((x) => x.setAttribute('aria-checked', String(x === r)));
+  log();
+}));
+document.addEventListener('change', log);
+</script></html>

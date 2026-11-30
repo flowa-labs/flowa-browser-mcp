@@ -1,0 +1,4 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Moldura</title>
+<!-- Exercita: campo de senha dentro de iframe de outra origem (o endereço vem depois do #). -->
+<h1>Página com widget</h1><iframe id="f" width="500" height="200" title="widget"></iframe>
+<script>document.getElementById('f').src = decodeURIComponent(location.hash.slice(1));</script></html>

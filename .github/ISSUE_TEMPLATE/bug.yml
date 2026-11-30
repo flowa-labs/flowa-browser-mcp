@@ -1,0 +1,10 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: textarea
+    attributes: {label: What happened, description: Command or tool call and its output. Remove private data.}
+    validations: {required: true}
+  - type: input
+    attributes: {label: macOS, Chrome and Python versions}
+    validations: {required: true}

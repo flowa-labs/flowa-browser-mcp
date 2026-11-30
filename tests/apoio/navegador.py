@@ -1,0 +1,78 @@
+"""Google Chrome headless isolado: perfil próprio, porta livre, nunca o navegador real."""
+from __future__ import annotations
+
+import json
+import subprocess
+import time
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import ambiente
+
+
+@dataclass
+class NavegadorIsolado:
+    porta: int
+    url_cdp: str
+    versao: str
+    processo: subprocess.Popen = field(repr=False)
+
+    def encerrar(self) -> None:
+        """Encerra só o processo que esta fixture abriu: terminate e, se preciso, kill."""
+        if self.processo.poll() is not None:
+            return
+        self.processo.terminate()
+        try:
+            self.processo.wait(timeout=ambiente.PRAZO_PARA_ENCERRAR_S)
+        except subprocess.TimeoutExpired:
+            self.processo.kill()
+            self.processo.wait(timeout=ambiente.PRAZO_PARA_ENCERRAR_S)
+
+
+def subir_navegador(perfil: Path) -> NavegadorIsolado:
+    """Sobe um navegador headless com o perfil dado e espera o CDP responder."""
+    if not ambiente.NAVEGADOR_BIN.exists():
+        raise FileNotFoundError(f"Google Chrome não encontrado em {ambiente.NAVEGADOR_BIN}; defina CHROME_BIN")
+    processo = subprocess.Popen(
+        [str(ambiente.NAVEGADOR_BIN), *ambiente.opcoes_do_navegador(perfil)],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        porta = _esperar(processo, lambda: _ler_porta(perfil), "gravar a porta do CDP")
+        url_cdp = f"http://{ambiente.HOST_DO_CDP}:{porta}"
+        versao = _esperar(processo, lambda: _ler_versao(url_cdp), "responder em /json/version")
+    except BaseException:
+        NavegadorIsolado(0, "", "", processo).encerrar()
+        raise
+    return NavegadorIsolado(porta=porta, url_cdp=url_cdp, versao=versao["Browser"], processo=processo)
+
+
+def _esperar(processo: subprocess.Popen, tentar, o_que: str):
+    """Repete `tentar` até devolver algo, o navegador morrer ou o prazo acabar."""
+    fim = time.monotonic() + ambiente.PRAZO_DO_NAVEGADOR_S
+    while time.monotonic() < fim:
+        if processo.poll() is not None:
+            raise RuntimeError(f"o navegador de teste saiu com código {processo.returncode} antes de {o_que}")
+        valor = tentar()
+        if valor is not None:
+            return valor
+        time.sleep(ambiente.PASSO_DE_ESPERA_S)
+    raise RuntimeError(f"o navegador de teste não conseguiu {o_que} em {ambiente.PRAZO_DO_NAVEGADOR_S} s")
+
+
+def _ler_porta(perfil: Path) -> int | None:
+    try:
+        linhas = (perfil / ambiente.ARQUIVO_DA_PORTA).read_text().splitlines()
+        return int(linhas[0])
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def _ler_versao(url_cdp: str) -> dict | None:
+    try:
+        with urllib.request.urlopen(f"{url_cdp}/json/version", timeout=1) as resposta:
+            return json.load(resposta)
+    except (OSError, ValueError):
+        return None

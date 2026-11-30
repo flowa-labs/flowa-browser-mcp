@@ -1,0 +1,15 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Arrastar</title>
+<!-- Exercita: controle que segue o ponteiro (arrastar com o mouse) e estilos calculados. -->
+<style>#peca{position:absolute;left:20px;top:60px;width:80px;height:40px;background:rgb(0, 120, 200);color:white;border:0}
+#alvo{position:absolute;left:400px;top:200px;width:160px;height:80px}</style>
+<button id="peca">Peça</button><button id="alvo">Área de destino</button>
+<p id="r" role="status">parado</p>
+<script>
+const peca=document.getElementById('peca');let preso=false;
+peca.addEventListener('mousedown',()=>{preso=true});
+document.addEventListener('mousemove',e=>{if(preso){peca.style.left=(e.clientX-40)+'px';peca.style.top=(e.clientY-20)+'px'}});
+document.addEventListener('mouseup',e=>{if(!preso)return;preso=false;
+  const a=document.getElementById('alvo').getBoundingClientRect();
+  const dentro=e.clientX>=a.left&&e.clientX<=a.right&&e.clientY>=a.top&&e.clientY<=a.bottom;
+  document.getElementById('r').textContent=dentro?'solto no destino':'solto fora'});
+</script></html>

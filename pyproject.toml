@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "flowa-browser-mcp"
+version = "2.0.0"
+description = "MCP server and CLI that lets AI agents control a browser as text: a numbered accessibility tree, no screenshots, safety checks."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [{ name = "Flowa Labs" }]
+keywords = ["mcp", "model-context-protocol", "browser-automation", "ai-agents", "accessibility-tree", "token-efficient", "cdp", "web-automation"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Operating System :: MacOS",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Internet :: WWW/HTTP :: Browsers",
+  "Topic :: Software Development :: Libraries",
+]
+dependencies = ["browser-harness==0.1.15"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/flowa-labs/flowa-browser-mcp"
+Issues = "https://github.com/flowa-labs/flowa-browser-mcp/issues"
+Changelog = "https://github.com/flowa-labs/flowa-browser-mcp/blob/main/CHANGELOG.md"
+
+[project.scripts]
+flowa-browser = "flowa_browser.cli:main"
+flowa-browser-mcp = "flowa_browser.mcp:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["flowa_browser"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integracao: usa um navegador headless isolado"]

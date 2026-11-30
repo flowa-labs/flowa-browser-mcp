@@ -1,0 +1,11 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Lista sem papel</title>
+<!-- Exercita: opções feitas de div com clique (sem papel acessível), como a lista de categorias do formulário da Tray
+     e o aviso "Publicar tema" do Studio. Uma opção repete o texto para testar a recusa por ambiguidade. -->
+<style>.op{padding:6px;cursor:pointer}</style>
+<div id="lista"><div class="op">Acesso a API</div><div class="op">Homologação de APP</div><div class="op">Repetida</div>
+<div class="op">Repetida</div><div class="op">Enviar pedido</div></div>
+<p id="r" role="status">nada escolhido</p>
+<script>
+document.querySelectorAll('.op').forEach(o => o.addEventListener('click', () => {
+  document.getElementById('r').textContent = 'escolhido: ' + o.textContent; }));
+</script></html>

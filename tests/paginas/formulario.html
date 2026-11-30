@@ -1,0 +1,15 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Cadastro de teste</title>
+<!-- Exercita: campos com label, caixa, lista nativa, botão e região de status. -->
+<h1>Cadastro</h1>
+<label>Nome <input id="nome"></label>
+<label>E-mail <input id="email" type="email"></label>
+<label>Estado <select id="uf"><option value="">Escolha</option><option value="SC">Santa Catarina</option><option value="PR">Paraná</option></select></label>
+<label><input type="checkbox" id="aceite"> Aceito os termos</label>
+<button id="salvar">Salvar</button>
+<p id="status" role="status">Aguardando</p>
+<script>
+document.getElementById('salvar').addEventListener('click', () => {
+  const v = (id) => document.getElementById(id);
+  v('status').textContent = 'Salvo: ' + v('nome').value + ' / ' + v('email').value + ' / ' + v('uf').value + ' / aceite=' + v('aceite').checked;
+});
+</script></html>
