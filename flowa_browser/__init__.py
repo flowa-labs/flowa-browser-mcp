@@ -1,1 +1,1 @@
-"""Flowa Browser: leitura de páginas como texto e ação pelo número do item, sem print."""
+"""Flowa Browser: páginas lidas como texto, sem print, e ações pelo número do item."""

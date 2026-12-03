@@ -1,0 +1,4 @@
+<!doctype html><meta charset="utf-8"><title>Opção longa</title>
+<select aria-label="Plano" onchange="document.getElementById('s').textContent='escolhido '+this.selectedIndex">
+<option>Nenhum</option><option id="o"></option></select><p id="s">aguardando</p>
+<script>document.getElementById("o").textContent = "Plano " + "z".repeat(5000);</script>

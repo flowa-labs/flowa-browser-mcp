@@ -45,9 +45,15 @@ TRAVA_DO_MOTOR = {
 }
 PREFIXOS_DO_MOTOR = ("BU_", "BH_", "BROWSER_USE_", "BROWSER_HARNESS_", "ANONYMIZED_")
 
+# abrir("file://...") lê arquivos do computador: desligado por padrão, como no Playwright MCP
+PERMITIR_ARQUIVOS = os.environ.get("FLOWA_BROWSER_ALLOW_FILES") == "1"
+
 PRAZO_DA_CHAMADA_S = float(os.environ.get("FLOWA_BROWSER_TIMEOUT_S", "90"))
 PRAZO_DO_NAVEGADOR_S = 20.0
 PRAZO_DA_ARVORE_S = 20.0
+# Chamada rápida ao navegador sem prazo próprio. O motor desiste em 5 s, pouco com o computador carregado
+# (clique e digitação falhavam); um navegador travado ainda é percebido bem antes do prazo da chamada inteira.
+PRAZO_PADRAO_DO_CDP_S = 15.0
 PRAZO_DE_ASSENTAR_S = 6.0
 PRIMEIRA_ESPERA_DE_ASSENTAR_S = 0.01
 PASSO_DE_ASSENTAR_S = 0.02
@@ -68,9 +74,12 @@ ROLAR_ATE_O_ITEM = "function(){this.scrollIntoView({block:'center',inline:'cente
 CHARS_POR_TK = 3.5
 LIMITE_DE_TK_POR_PAGINA = int(os.environ.get("FLOWA_BROWSER_TK_LIMIT", "6000"))
 TAMANHO_MAXIMO_DO_NOME = 120
+PRAZO_ESTOURADO = "o navegador demorou a responder (o computador pode estar carregado). Leia a página antes de repetir: a ação pode ter sido feita."
+NIVEIS_DE_QUADRO = 5  # quadros aninhados percorridos para achar quem está com o foco
 TAMANHO_MAXIMO_DO_VALOR = 80
 LINHAS_DE_CONTEXTO_DA_BUSCA = 1
 MAXIMO_DE_OPCOES_MOSTRADAS = 12
+TAMANHO_MAXIMO_DA_OPCAO = 300  # acima disto a opção sai cortada; escolher aceita o texto cortado
 MAXIMO_DE_LINHAS_NO_RELATO = 60  # linhas que entraram ou saíram mostradas depois de uma ação
 MARCADOR_DO_TITULO = re.compile(r"^\U0001F434\S* ")
 
@@ -84,7 +93,7 @@ PAPEIS_INTERATIVOS = {
 PAPEIS_QUE_NOMEIAM_O_CONTEUDO = {"LabelText"}
 
 # Ações que só rodam com confirmação explícita do dono (confirmado=True).
-# Versão da Flowa Browser (histórico em CHANGELOG.md; testes por versão em docs/testes-v<versão>.md)
+# Versão da Flowa Browser (histórico em CHANGELOG.md)
 VERSAO = "2.0.0"
 
 NOMES_SENSIVEIS = re.compile(
@@ -99,6 +108,7 @@ AUTOCOMPLETE_SENSIVEL = re.compile(r"^(cc-|one-time-code|current-password|new-pa
 
 # Diário de rede e console
 MAXIMO_DE_LINHAS_DO_DIARIO = 2000
+TAMANHO_MAXIMO_DA_URL_NO_DIARIO = 2000  # endereço embutido (data:) chega a megabytes e o diário é regravado a cada ação
 TIPOS_DE_REDE_PADRAO = ("XHR", "Fetch")
 ANEL_DO_MOTOR = 500
 

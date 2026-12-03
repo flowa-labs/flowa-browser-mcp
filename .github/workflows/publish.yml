@@ -1,0 +1,147 @@
+# Publishes to PyPI when a GitHub release is published.
+# No password or API token: PyPI Trusted Publishing (OIDC).
+# The publisher registered on PyPI must match exactly:
+#   owner flowa-labs, repository flowa-browser-mcp, workflow publish.yml, environment pypi
+# Release tags are "v" + the version in pyproject.toml (example: v2.0.0).
+name: Publish
+
+on:
+  release:
+    types: [published]
+
+# Nothing by default; each job asks only for what it needs.
+permissions: {}
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    name: Build and check distributions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the release commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Require the release commit to be on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Require the release tag to match the project version
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          python -I - <<'PY'
+          import os
+          import sys
+          import tomllib
+
+          with open("pyproject.toml", "rb") as handle:
+              version = tomllib.load(handle)["project"]["version"]
+          tag = os.environ["RELEASE_TAG"]
+          if tag != f"v{version}":
+              sys.exit(f"release tag {tag!r} does not match pyproject version {version!r} (expected 'v{version}')")
+          print(f"release tag {tag} matches pyproject version {version}")
+          PY
+
+      - name: Install build tools, pinned by hash
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r .github/requirements-build.txt
+
+      # Metadata is checked by the publish action itself (verify-metadata, on by default).
+      - name: Build sdist and wheel
+        run: python -m build --no-isolation
+
+      - name: Store the distributions
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # Separate job: runtime dependencies run here, after the artifact is already
+  # stored, so they cannot alter the files that get published.
+  smoke:
+    name: Smoke install of the wheel
+    needs: build
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Fetch the distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - name: Install the wheel in a clean environment and run both commands
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          venv="$RUNNER_TEMP/smoke"
+          python -m venv "$venv"
+          "$venv/bin/python" -m pip install dist/*.whl
+          "$venv/bin/python" -m pip check
+          "$venv/bin/flowa-browser" --help
+          test -x "$venv/bin/browser-harness"
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize"}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            | "$venv/bin/flowa-browser-mcp" > "$RUNNER_TEMP/mcp.jsonl"
+          "$venv/bin/python" -I - "$RUNNER_TEMP/mcp.jsonl" <<'PY'
+          import json
+          import os
+          import sys
+          from importlib.metadata import version
+
+          expected = os.environ["RELEASE_TAG"].removeprefix("v")
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              initialize, tools = [json.loads(line) for line in handle]
+          installed = version("flowa-browser-mcp")
+          reported = initialize["result"]["serverInfo"]["version"]
+          if installed != expected or reported != expected:
+              sys.exit(f"version mismatch: tag {expected}, installed {installed}, MCP server {reported}")
+          if not tools["result"]["tools"]:
+              sys.exit("the MCP server listed no tools")
+          print(f"wheel {installed} answers MCP with {len(tools['result']['tools'])} tools")
+          PY
+
+  publish:
+    name: Upload to PyPI
+    needs: [build, smoke]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/flowa-browser-mcp
+    permissions:
+      id-token: write # required for Trusted Publishing; only this job has it
+    steps:
+      - name: Fetch the distributions
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

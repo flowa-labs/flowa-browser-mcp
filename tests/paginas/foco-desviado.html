@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>Foco desviado</title>
+<form onsubmit="return false">
+<input aria-label="Nome" onfocus="document.getElementById('p1').focus()"><input id="p1" type="password" aria-label="Senha um">
+<input id="p2" type="password" aria-label="Senha dois"><div role="textbox" aria-label="Falso campo" tabindex="-1">x</div>
+<input aria-label="Cidade"><input id="p4" aria-label="Apelido" onfocus="this.type='password'">
+<input id="p3" type="password" aria-label="Chave" onfocus="document.getElementById('livre').focus()"><input id="livre" aria-label="Livre">
+</form><p id="s">aguardando</p>
+<script>
+setInterval(() => document.getElementById("s").textContent = "valores " + ["p1", "p2", "p3", "p4", "livre"].map(i => i + "=" + document.getElementById(i).value + ";").join(" "), 50);
+</script>

@@ -3,18 +3,20 @@ pelo comando `flowa-browser`. Falam com o navegador só pelo `cdp()` do motor, s
 sessão da aba explícita, para nunca agir na aba errada.
 
 Uso num script (`flowa-browser <<'PY' ... PY`):
-    print(abrir("https://exemplo.com"))
+    print(abrir("https://example.com"))
     print(agir(3, "preencher", "texto"))
     print(agir(5, "clicar"))
 """
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import io
 import json
 import os
 import re
 import secrets
+import tempfile
 import time
 import unicodedata
 from pathlib import Path
@@ -23,6 +25,7 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 from browser_harness import helpers as _h
 
 from . import config, texto
+from . import texto as _texto_mod
 
 __all__ = [
     "abrir", "ler", "agir", "tecla", "rede", "console", "abas", "usar_aba", "fechar_aba",
@@ -37,20 +40,34 @@ _TECLAS = {
 }
 _ACOES = ("clicar", "preencher", "digitar", "limpar", "escolher", "marcar", "desmarcar", "passar", "focar", "arquivo", "senha")
 _PARAMETRO_SENSIVEL = re.compile(r"(token|key|secret|senha|password|passwd|auth|sig|code)", re.IGNORECASE)
+# Corpo de chamada: nomes de campo sigiloso. Lista mais estreita que a da URL ("code" e "key" soltos esconderiam
+# CEP, identificadores etc.). O primeiro vale em qualquer trecho do nome; o segundo, só como palavra inteira dele.
+_TRECHO_SIGILOSO = re.compile(r"passw|pwd|passcode|senha|secret|token|authorization|apikey|privatekey|accesskey|"
+                              r"credential|cvv|cvc|cardnum|ccnum|securitycode|saml|sessionid|^session$|passphrase|totp")
+_PALAVRAS_SIGILOSAS = frozenset({"pass", "pw", "psw", "pin", "otp", "auth", "jwt", "bearer", "cookie"})
+_NOME_DA_PARTE = re.compile(r'\bname="([^"\r\n]{0,200})"')
+_CHAVE_DE_FORMULARIO = re.compile(r"[\w.\[\]%+*-]+")
+_PREFIXOS_DE_JSON = (")]}',", ")]}'", "for(;;);", "while(1);")  # proteções que alguns sites põem antes do JSON
+_ACEITA_TEXTO = """function(){const t=this.tagName;if(this.isContentEditable||t==='TEXTAREA')return true;
+return t==='INPUT'&&!['button','submit','reset','checkbox','radio','file','image','range','color','hidden'].includes(this.type)}"""
 _ALVO_NO_PONTO = """function(x,y){
 let e=document.elementFromPoint(x,y);
 while(e&&e.shadowRoot){const i=e.shadowRoot.elementFromPoint(x,y);if(!i||i===e)break;e=i}
 if(!e)return {acerta:false,na_frente:'nada no ponto do clique'};
 const sobe=(de,ate)=>{let n=de;while(n){if(n===ate)return true;n=n.parentNode||n.host||null}return false};
-if(sobe(e,this)||sobe(this,e))return {acerta:true};
+if(sobe(e,this)||(e!==document.body&&e!==document.documentElement&&sobe(this,e)))return {acerta:true};
+if(this.labels&&[...this.labels].some(l=>sobe(e,l))){const outro=e.closest('a[href],button,input,select,textarea,summary,[role=button],[role=link],[onclick]');
+ if(!outro||outro===this||[...this.labels].includes(outro))return {acerta:true}}
 const marca=['id','class','aria-label'].filter(a=>e.getAttribute(a)).map(a=>a+'="'+e.getAttribute(a).slice(0,40)+'"').join(' ');
 return {acerta:false,na_frente:'<'+e.tagName.toLowerCase()+(marca?' '+marca:'')+'>'}}"""
 _SELECIONAR_TUDO = """function(){this.focus();if(typeof this.select==='function'){this.select()}else{
 const r=document.createRange();r.selectNodeContents(this);const s=getSelection();s.removeAllRanges();s.addRange(r)}}"""
-_ESCOLHER = """function(alvo){if(!(this instanceof HTMLSelectElement))return {erro:'nao-e-select'};
+_ESCOLHER = """function(alvo,corte){if(!(this instanceof HTMLSelectElement))return {erro:'nao-e-select'};
 const limpar=(t)=>String(t||'').replace(/\\s+/g,' ').trim();
-const op=[...this.options].find(o=>limpar(o.label)===alvo||limpar(o.text)===alvo||o.value===alvo);
-if(!op)return {erro:'sem-opcao',opcoes:[...this.options].map(o=>limpar(o.label||o.text)).slice(0,30)};
+const cortar=(t)=>[...t].length>corte?[...t].slice(0,corte).join('')+'…':t;
+let op=[...this.options].find(o=>limpar(o.label)===alvo||limpar(o.text)===alvo||o.value===alvo);
+if(!op&&alvo.endsWith('…')){const ini=alvo.slice(0,-1);const c=[...ini].length!==corte?[]:[...this.options].filter(o=>limpar(o.label||o.text).startsWith(ini));if(ini&&c.length===1)op=c[0]}
+if(!op)return {erro:'sem-opcao',opcoes:[...this.options].map(o=>cortar(limpar(o.label||o.text))).slice(0,30)};
 this.value=op.value;op.selected=true;
 this.dispatchEvent(new Event('input',{bubbles:true}));this.dispatchEvent(new Event('change',{bubbles:true}));
 return {escolhido:limpar(op.label||op.text)}}"""
@@ -65,6 +82,8 @@ class ErroFlowa(RuntimeError):
 # ---------------------------------------------------------------- base
 
 def _cdp(metodo: str, sessao: str | None, prazo: float | None = None, **params):
+    if prazo is None and metodo not in _h.SLOW_CDP_METHODS:  # as lentas já têm prazo maior no motor
+        prazo = config.PRAZO_PADRAO_DO_CDP_S
     return _h.cdp(metodo, session_id=sessao, _response_timeout=prazo, **params)
 
 
@@ -118,9 +137,17 @@ def _arquivo_do_diario():
 
 
 def _gravar_privado(caminho, conteudo: str) -> None:
-    descritor = os.open(caminho, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descritor, "w", encoding="utf-8") as f:
-        f.write(conteudo)
+    """Grava num arquivo ao lado e troca de uma vez: quem lê ao mesmo tempo vê o antigo ou o novo, nunca metade."""
+    caminho = Path(caminho)
+    descritor, temporario = tempfile.mkstemp(dir=caminho.parent, prefix=caminho.name + ".", suffix=".tmp")  # nome único, 0600
+    try:
+        # meio caractere vindo do site vai como \udXXX: dentro de JSON volta igual na leitura, e a gravação não falha
+        with os.fdopen(descritor, "w", encoding="utf-8", errors="backslashreplace") as f:
+            f.write(conteudo)
+        os.replace(temporario, caminho)
+    finally:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporario)  # só sobra se a gravação falhou
 
 
 def _carregar_estado(aba: str) -> dict | None:
@@ -138,11 +165,99 @@ def _mascarar_url(url: str) -> str:
     return urlunsplit(partes._replace(query=urlencode(pares, safe="*")))
 
 
+def _sigiloso(nome: str, pai: str = "", numero: bool = False) -> bool:
+    """O nome do campo (com o do campo de cima, para card.number) indica um segredo?"""
+    palavras = [p for p in re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", nome).lower()) if p]
+    junto = "".join(palavras)
+    if numero:
+        junto = junto.replace("token", "")  # max_tokens, token_count: contagem, não segredo
+    com_pai = "".join(re.split(r"[^a-z0-9]+", pai.lower())) + junto
+    return bool(_PALAVRAS_SIGILOSAS.intersection(palavras) or _TRECHO_SIGILOSO.search(junto) or "cardnum" in com_pai)
+
+
+def _ocultar_no_json(valor, pai: str = "", dentro: bool = False) -> tuple[object, bool]:
+    """(valor com os segredos ocultos, houve mudança). Abaixo de um campo sigiloso, todo valor é oculto."""
+    if isinstance(valor, dict):
+        novo, mudou = {}, False
+        for chave, item in valor.items():
+            numero = isinstance(item, (int, float)) and not isinstance(item, bool)
+            novo[chave], m = _ocultar_no_json(item, chave, dentro or _sigiloso(chave, pai, numero))
+            mudou = mudou or m
+        return novo, mudou
+    if isinstance(valor, list):
+        pares = [_ocultar_no_json(item, pai, dentro) for item in valor]
+        return [v for v, _ in pares], any(m for _, m in pares)
+    if dentro and valor is not None and not isinstance(valor, bool) and valor != "":
+        return "***", True
+    return valor, False
+
+
+def _mascarar_json(conteudo: str) -> str | None:
+    """JSON com os segredos ocultos; None se não for JSON. Sem segredo, devolve o texto como veio."""
+    inicio = conteudo.lstrip()
+    prefixo = next((p for p in _PREFIXOS_DE_JSON if inicio.startswith(p)), "")
+    inicio = inicio[len(prefixo):].lstrip()
+    if not inicio.startswith(("{", "[")):
+        return None
+    try:
+        novo, mudou = _ocultar_no_json(json.loads(inicio))
+    except ValueError:
+        return None
+    except RecursionError:
+        return "(omitido: JSON fundo demais para conferir se há segredo)"
+    if not mudou:
+        return conteudo
+    regravado = prefixo + json.dumps(novo, ensure_ascii=False, separators=(",", ":"))
+    return regravado.encode("utf-8", "backslashreplace").decode("utf-8")  # meio caractere do site volta como \\udXXX
+
+
+def _mascarar_multipart(conteudo: str) -> str:
+    fronteira = conteudo.split("\n", 1)[0].rstrip("\r")
+    partes = conteudo.split(fronteira)
+    for i, parte in enumerate(partes):
+        separador = "\r\n\r\n" if "\r\n\r\n" in parte else "\n\n"
+        cabecalho, achou, valor = parte.partition(separador)
+        nome = _NOME_DA_PARTE.search(cabecalho) if achou else None
+        if nome and _sigiloso(nome.group(1)):
+            partes[i] = cabecalho + achou + "***" + valor[len(valor.rstrip("\r\n")):]
+    return fronteira.join(partes)
+
+
+def _mascarar_formulario(conteudo: str) -> str | None:
+    """Formulário (a=1&b=2) com os segredos ocultos; None se o texto não tiver essa forma."""
+    corpo = conteudo.strip()
+    if "=" not in corpo or corpo.split() != [corpo] or any(c in corpo for c in "{};<"):
+        return None  # o navegador codifica esses sinais: se aparecem soltos, é código ou marcação
+    pares = [p.partition("=") for p in corpo.split("&")]
+    if not all(_CHAVE_DE_FORMULARIO.fullmatch(chave) for chave, _, _ in pares if chave):
+        return None
+    return "&".join(f"{c}=***" if v and _sigiloso(unquote_plus(c)) else c + igual + v for c, igual, v in pares)
+
+
+def _mascarar_corpo(conteudo: str) -> str:
+    """Esconde, no corpo de uma chamada, o valor dos campos com nome de segredo, inclusive a senha que o dono
+    digitou à mão (não está na lista de senhas liberadas). Reconhece JSON (também um por linha), multipart e
+    formulário; HTML, código e texto livre saem como vieram. Sem expressão que percorra o corpo inteiro: o
+    corpo vem do site e pode ser grande ou feito para travar."""
+    em_json = _mascarar_json(conteudo)
+    if em_json is not None:
+        return em_json
+    if conteudo.startswith("--") and "content-disposition" in conteudo[:2000].lower():
+        return _mascarar_multipart(conteudo)
+    linhas = conteudo.split("\n")
+    if len(linhas) > 1 and linhas[0].lstrip().startswith("{"):
+        mascaradas = [_mascarar_json(linha) for linha in linhas]
+        return "\n".join(linha if m is None else m for linha, m in zip(linhas, mascaradas))
+    em_formulario = _mascarar_formulario(conteudo)
+    return conteudo if em_formulario is None else em_formulario
+
+
 def _onde(url: str | None, linha: int | None) -> str:
     """Arquivo e linha de origem de uma mensagem de console (a linha do navegador começa em zero)."""
     if not url:
         return ""
     arquivo = urlsplit(url).path.rsplit("/", 1)[-1] or url
+    arquivo = arquivo[:200]  # endereço embutido (data:) chega a megabytes e entraria em cada linha do diário
     return f"{arquivo}:{linha + 1}" if linha is not None else arquivo
 
 
@@ -161,8 +276,8 @@ def _coletar() -> int:
             _pendentes.discard(p.get("requestId"))
         if metodo == "Network.requestWillBeSent":
             pedido = p.get("request") or {}
-            registros.append({"t": "pedido", "id": p.get("requestId"), "s": sessao, "metodo": pedido.get("method"),
-                              "url": _mascarar_url(pedido.get("url", "")), "tipo": p.get("type")})
+            registros.append({"t": "pedido", "id": p.get("requestId"), "s": sessao, "l": p.get("loaderId"), "metodo": pedido.get("method"),
+                              "url": _mascarar_url(pedido.get("url", ""))[:config.TAMANHO_MAXIMO_DA_URL_NO_DIARIO], "tipo": p.get("type")})
         elif metodo == "Network.responseReceived":
             resposta = p.get("response") or {}
             registros.append({"t": "resposta", "id": p.get("requestId"), "status": resposta.get("status"),
@@ -189,15 +304,23 @@ def _coletar() -> int:
         registros.append({"t": "aviso", "texto": "o motor encheu a fila de eventos: pode haver chamadas perdidas"})
     if registros:
         caminho = _arquivo_do_diario()
-        linhas = caminho.read_text(encoding="utf-8").splitlines() if caminho.exists() else []
-        linhas += [json.dumps(r, ensure_ascii=False) for r in registros]
-        _gravar_privado(caminho, "\n".join(linhas[-config.MAXIMO_DE_LINHAS_DO_DIARIO:]) + "\n")
+        with open(f"{caminho}.lock", "w") as trava:  # dois processos do mesmo dono: um acrescenta por vez, sem perder registro
+            fcntl.flock(trava, fcntl.LOCK_EX)
+            linhas = caminho.read_text(encoding="utf-8").splitlines() if caminho.exists() else []
+            linhas += [json.dumps(r) for r in registros]  # em ASCII: U+2028 do site não parte a linha na releitura
+            _gravar_privado(caminho, "\n".join(linhas[-config.MAXIMO_DE_LINHAS_DO_DIARIO:]) + "\n")
     return sum(1 for r in registros if r["t"] == "console" and r.get("nivel") in ("error", "exception"))
 
 
 def _diario() -> list[dict]:
     caminho = _arquivo_do_diario()
-    return [json.loads(l) for l in caminho.read_text(encoding="utf-8").splitlines()] if caminho.exists() else []
+    registros = []
+    for linha in caminho.read_text(encoding="utf-8").splitlines() if caminho.exists() else []:
+        with contextlib.suppress(ValueError):  # linha estragada por versão anterior não derruba rede nem console
+            registro = json.loads(linha)
+            if isinstance(registro, dict) and isinstance(registro.get("t"), str):
+                registros.append(registro)
+    return registros
 
 
 # ---------------------------------------------------------------- leitura
@@ -466,12 +589,15 @@ def _segredos() -> list[str]:
                 if len(valor) >= 4:
                     formas |= {valor, quote(valor, safe=""), quote_plus(valor), json.dumps(valor)[1:-1],
                                json.dumps(valor, ensure_ascii=False)[1:-1]}
+    formas |= {limpa for forma in formas if len(limpa := texto.sem_controles(forma)) >= 4}
     return sorted(formas, key=len, reverse=True)
 
 
 def _sem_segredos(conteudo: str) -> str:
     """Tira as senhas liberadas de qualquer texto que vá para o agente. Se sobrar uma codificada de um jeito não
     previsto (cada navegador codifica símbolos diferentes), o texto inteiro é omitido."""
+    # meio caractere (par UTF-16 partido) vindo do site não pode ser gravado na saída: derrubaria quem escreve
+    conteudo = texto.sem_controles(conteudo.encode("utf-8", "replace").decode("utf-8"))
     formas = _segredos()
     for forma in formas:
         conteudo = conteudo.replace(forma, "***")
@@ -488,10 +614,22 @@ def _registrar_senha(origem: str, chave: str) -> None:
     os.chmod(config.DIARIO_DE_SENHAS, 0o600)
 
 
+def _conferir_onde_o_texto_cai(sessao: str, item: dict, confirmado: bool) -> None:
+    """O texto só é enviado se quem está com o foco aceita texto: num elemento que não aceita, o navegador continua
+    escrevendo no último campo, que pode ser a senha. Quem recebe (a página pode ter desviado o foco do item pedido)
+    passa pelas mesmas travas do item: campo de senha nunca, outro campo sensível só com confirmação."""
+    foco = _foco(item["sessao"] or sessao)
+    atual = foco and foco.get("no") and {**item, "no": foco["no"], "nome": foco.get("nome") or item["nome"]}
+    if not atual or not _chamar(sessao, atual, _ACEITA_TEXTO):
+        raise ErroFlowa("quem está com o foco não é um campo de texto: o texto poderia cair em outro campo. Nada foi digitado.")
+    # relê os atributos mesmo no próprio item: a página pode torná-lo campo de senha ao receber o foco
+    _travas(atual, _atributos(sessao, atual), "preencher", confirmado)
+
+
 def _travas(item: dict, atributos: dict, acao: str, confirmado: bool) -> None:
     if atributos.get("type", "").lower() == "password" and acao in ("preencher", "digitar"):
         raise ErroFlowa("campo de senha: a senha deve ser digitada por você no navegador. Avise o dono e continue depois.")
-    sensivel = (acao in ("clicar", "marcar", "desmarcar") and config.NOMES_SENSIVEIS.search(_sem_acento(item["nome"]))) or \
+    sensivel = (acao in ("clicar", "marcar", "desmarcar") and _nome_sensivel(item["nome"])) or \
                (acao in ("preencher", "digitar") and config.AUTOCOMPLETE_SENSIVEL.match(atributos.get("autocomplete", "")))
     if sensivel and confirmado is not True:
         raise ErroFlowa(f"ação sensível em [{item['n']}] {item['papel']} \"{item['nome']}\": só com confirmação "
@@ -722,8 +860,13 @@ def _executar(estado: dict, sessao: str, numero: int, acao: str, valor: str | No
         if ponto is None:
             if acao == "passar":
                 raise ErroFlowa(f"item [{item['n']}] não tem área visível.")
+            equivalente = _chamar(sessao, item, _TECLA_QUE_ACIONA)
+            if not equivalente or (acao != "clicar" and equivalente != "Space"):
+                raise ErroFlowa(f"item [{item['n']}] não tem área visível e não há tecla que faça o mesmo que \"{acao}\": "
+                                "aja num item visível.")
             _cdp("DOM.focus", s, backendNodeId=item["no"])
-            _apertar(s, "Space" if acao != "clicar" else "Enter")
+            _barrar_tecla_sensivel(sessao, item, equivalente, confirmado)
+            _apertar(s, equivalente)
             rotulo += " (sem área visível: acionado pelo teclado)"
         else:
             _conferir_alvo(sessao, item, *ponto)
@@ -731,21 +874,25 @@ def _executar(estado: dict, sessao: str, numero: int, acao: str, valor: str | No
     elif acao in ("preencher", "limpar"):
         _chamar(sessao, item, _SELECIONAR_TUDO)
         if acao == "preencher" and valor:
+            _conferir_onde_o_texto_cai(sessao, item, confirmado)
             _cdp("Input.insertText", s, text=str(valor))
         else:
+            _barrar_tecla_sensivel(sessao, item, "Backspace", confirmado)  # num item que não é campo, apaga o item
             _apertar(s, "Backspace")
     elif acao == "digitar":
         _cdp("DOM.focus", s, backendNodeId=item["no"])
+        _conferir_onde_o_texto_cai(sessao, item, confirmado)
         _cdp("Input.insertText", s, text=str(valor or ""))
     elif acao == "focar":
         _cdp("DOM.focus", s, backendNodeId=item["no"])
     elif acao == "escolher":
-        r = _chamar(sessao, item, _ESCOLHER, texto.limpar(valor))
+        r = _chamar(sessao, item, _ESCOLHER, texto.limpar(valor), config.TAMANHO_MAXIMO_DA_OPCAO)
         if r.get("erro") == "nao-e-select":
             raise ErroFlowa("este item não é uma lista nativa: clique nele e escolha a opção que aparecer na leitura.")
         if r.get("erro"):
             raise ErroFlowa(f"opção \"{valor}\" não existe. Opções: {', '.join(r.get('opcoes', []))}")
-        rotulo += f" → {r['escolhido']}"
+        escolhido, corte = r["escolhido"], config.TAMANHO_MAXIMO_DA_OPCAO  # o mesmo corte da leitura: dá para saber qual foi
+        rotulo += f" → {escolhido if len(escolhido) <= corte else escolhido[:corte] + chr(0x2026)}"
     elif acao == "senha":
         if atributos.get("type", "").lower() != "password":
             raise ErroFlowa("a ação senha só vale em campo de senha.")
@@ -757,6 +904,9 @@ def _executar(estado: dict, sessao: str, numero: int, acao: str, valor: str | No
         _chamar(sessao, item, _SELECIONAR_TUDO)
         if _frame_do_item(sessao, item).get("loaderId") != frame.get("loaderId"):
             raise ErroFlowa("a página mudou antes de digitar a senha. Leia de novo.")
+        foco = _foco(s)
+        if not foco or foco.get("no") != item["no"]:
+            raise ErroFlowa("a página desviou o foco do campo de senha: a senha não foi digitada.")
         _cdp("Input.insertText", s, text=segredo)
         _registrar_senha(origem, str(valor))
         rotulo += f" (chave {valor}, liberada para {origem})"
@@ -795,33 +945,104 @@ let e=this&&this.nodeType===1?this:document.activeElement;
 while(e&&e.shadowRoot&&e.shadowRoot.activeElement)e=e.shadowRoot.activeElement;
 if(!e)return {nomes:[],moldura:false};
 if(e.tagName==='IFRAME')return {nomes:[],moldura:true};
-const de=(x)=>x?[x.getAttribute('aria-label'),x.getAttribute('title'),x.value&&/^(submit|button|image)$/i.test(x.type||'')?x.value:'',
- x.matches('button,a,[role=button]')?x.textContent:'']:[];
-const nomes=de(e).concat(de(e.closest('button,a,[role=button]')));
-if(tecla==='Enter'&&e.form&&e.tagName!=='TEXTAREA'){const q='button:not([type]),button[type=submit],input[type=submit],input[type=image]';
+const ACIONAVEL='button,a,summary,[role=button],[role=link],[role=checkbox],[role=radio],[role=switch],[role=option],[role=tab],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio]';
+const porId=(x,i)=>{const r=x.getRootNode();return (r.getElementById&&r.getElementById(i))||document.getElementById(i)};
+const rotulos=(x)=>[...(x.labels||[])].concat((x.getAttribute('aria-labelledby')||'').split(/\\s+/).filter(Boolean).map(i=>porId(x,i))).map(n=>n?n.textContent:'');
+const de=(x)=>x?[x.getAttribute('aria-label'),x.getAttribute('title'),x.getAttribute('alt'),x.value&&/^(submit|button|image)$/i.test(x.type||'')?x.value:'',
+ x.matches(ACIONAVEL)?x.textContent:'',...rotulos(x)]:[];
+const edita=!!(e.isContentEditable||e.tagName==='TEXTAREA'||e.matches('[role=textbox],[role=searchbox]')||
+ (e.tagName==='INPUT'&&!/^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/i.test(e.type)));
+const achados=(l)=>({nomes:l.filter(Boolean).map(n=>String(n).slice(0,200)),moldura:false,edita});
+if(tecla.startsWith('Arrow')){
+ const grupo=e.matches('input[type=radio]')?[...e.getRootNode().querySelectorAll('input[type=radio]')].filter(r=>r.name===e.name&&r.form===e.form)
+  :e.matches('[role=radio]')?[...(e.closest('[role=radiogroup]')||e.parentElement||e).querySelectorAll('[role=radio]')]
+  :e.matches('[role=radiogroup]')?[...e.querySelectorAll('[role=radio],input[type=radio]')]:[];
+ return achados(grupo.flatMap(de))}
+const ativo=e.getAttribute('aria-activedescendant');
+const nomes=de(e).concat(de(e.closest(ACIONAVEL)),ativo?de(porId(e,ativo)):[]);
+if(tecla==='Enter'&&e.form&&e.tagName!=='TEXTAREA'&&!e.matches('button,input[type=button],input[type=submit],input[type=image],input[type=reset]')){
+ const q='button:not([type]),button[type=submit],input[type=submit],input[type=image]';
  [...e.form.elements,...e.form.querySelectorAll(q)].filter(b=>b.matches(q)).forEach(b=>nomes.push(...de(b),b.textContent))}
-return {nomes:nomes.filter(Boolean).map(n=>String(n).slice(0,200)),moldura:false}}"""
+return achados(nomes)}"""
+# Tecla que faz o mesmo que o clique num item sem área visível. Vazio: não há equivalente (num campo de texto,
+# por exemplo, Enter enviaria o formulário em vez de clicar).
+_TECLA_QUE_ACIONA = """function(){
+if(this.matches('input[type=checkbox],input[type=radio],[role=checkbox],[role=radio],[role=switch]'))return 'Space';
+if(this.matches('button,summary,a[href],input[type=button],input[type=submit],input[type=reset],input[type=image],[role=button],[role=link],[role=tab],[role=option],[role=menuitem],[role=menuitemcheckbox],[role=menuitemradio]'))return 'Enter';
+return ''}"""
+
+
+def _focado(no: dict) -> bool:
+    return (no.get("role") or {}).get("value") != "RootWebArea" and any(
+        p.get("name") == "focused" and (p.get("value") or {}).get("value") is True for p in no.get("properties") or [])
+
+
+def _foco(sessao: str) -> dict | None:
+    """Elemento que vai receber a tecla, que não é necessariamente o item pedido (a página pode mover o foco). Vem da
+    árvore de acessibilidade, que enxerga dentro de sombra fechada, descendo pelos quadros do mesmo processo.
+    None: o foco está no documento. {"moldura": True}: está num quadro que não dá para conferir."""
+    objeto = _cdp("Runtime.evaluate", sessao, expression="document.activeElement")["result"].get("objectId")
+    quadro: dict = {}
+    for _ in range(config.NIVEIS_DE_QUADRO):
+        try:
+            no = next((n for n in _arvore(sessao, **quadro) if _focado(n)), None)
+        except RuntimeError:
+            break  # quadro de outro processo
+        if no:
+            return {"no": no.get("backendDOMNodeId"), "nome": texto.limpar((no.get("name") or {}).get("value"))}
+        if not objeto:
+            if quadro:
+                break  # quadro cujo documento não se deixa olhar
+            return None
+        elemento = _cdp("DOM.describeNode", sessao, objectId=objeto)["node"]
+        if elemento.get("nodeName") not in ("IFRAME", "FRAME"):
+            return None
+        quadro = {"frameId": elemento.get("frameId")}
+        objeto = _cdp("Runtime.callFunctionOn", sessao, objectId=objeto,
+                      functionDeclaration="function(){return this.contentDocument&&this.contentDocument.activeElement}"
+                      )["result"].get("objectId")
+    return {"moldura": True}
+
+
+def _barrar_tecla_sensivel(sessao: str, item: dict | None, nome: str, confirmado: bool) -> None:
+    """Enter e Space acionam o que está com o foco, as setas trocam a opção marcada num grupo de rádio e Delete ou
+    Backspace fora de um campo de texto apagam o item selecionado. Mesma trava do clique, aplicada a quem vai de fato
+    receber a tecla (e ao item pedido)."""
+    if confirmado is True:
+        return
+    s = (item and item["sessao"]) or sessao
+    foco = _foco(s)
+    if foco and foco.get("moldura"):
+        raise ErroFlowa("o foco está num quadro que não dá para conferir: informe o número de um item ou peça o OK do dono "
+                        "(confirmado=True).")
+    alvo = _chamar(s, {"no": foco["no"], "sessao": None}, _NOMES_DO_ALVO, nome) if foco and foco.get("no") else {}
+    if nome in ("Delete", "Backspace"):
+        if not alvo.get("edita"):
+            raise ErroFlowa(f"ação sensível: {nome} fora de um campo de texto costuma apagar o item selecionado. Só com "
+                            "confirmação explícita do dono; depois do OK dele, repita com confirmado=True.")
+        return
+    if nome == "Space" and alvo.get("edita"):
+        return  # espaço digitado num campo de texto: nada é acionado
+    rotulos = list(alvo.get("nomes", []))
+    if nome in ("Enter", "Space"):
+        rotulos += [foco["nome"] if foco else "", item["nome"] if item else ""]
+    for rotulo in rotulos:
+        _barrar_acao_sensivel("na tecla sobre", texto.limpar(rotulo), confirmado)
 
 
 def tecla(nome: str, numero: int | None = None, confirmado: bool = False) -> str:
-    """Aperta uma tecla (Enter, Tab, Escape, setas...). Com `numero`, foca o item antes."""
+    """Aperta uma tecla (Enter, Tab, Escape, setas...). Com `numero`, foca o item antes (não é repetição)."""
     estado, sessao, abas_antes, erros = _preparar_acao()
+    item = None
     if numero is not None:
         item = _item(estado, int(numero))
         _conferir_item(sessao, item)
         _cdp("DOM.focus", item["sessao"] or sessao, backendNodeId=item["no"])
-    if nome in ("Enter", "Space"):  # acionam o que está com o foco: mesma trava do clique
-        if numero is not None:
-            _barrar_acao_sensivel("na tecla sobre", item["nome"], confirmado)
-            alvo = _chamar(sessao, item, _NOMES_DO_ALVO, nome)
-        else:
-            alvo = json.loads(_avaliar(sessao, f"JSON.stringify(({_NOMES_DO_ALVO}).call(null,{json.dumps(nome)}))"))
-        if alvo.get("moldura") and confirmado is not True:
-            raise ErroFlowa("o foco está dentro de um iframe: informe o número do item ou peça o OK do dono (confirmado=True).")
-        for rotulo in alvo.get("nomes", []):
-            _barrar_acao_sensivel("na tecla sobre", texto.limpar(rotulo), confirmado)
-    _apertar(item["sessao"] or sessao if numero is not None else sessao, nome)
-    return _relatar(f"tecla {nome}", estado, sessao, abas_antes, erros)
+    if nome in ("Enter", "Space", "Delete", "Backspace") or nome.startswith("Arrow"):
+        _barrar_tecla_sensivel(sessao, item, nome, confirmado)
+    _apertar((item and item["sessao"]) or sessao, nome)
+    feito = f"tecla {nome}" + (f" em [{item['n']}] \"{item['nome'][:config.TAMANHO_MAXIMO_DO_NOME]}\"" if item else "")
+    return _relatar(feito, estado, sessao, abas_antes, erros)
 
 
 # ---------------------------------------------------------------- navegação e abas
@@ -829,6 +1050,9 @@ def tecla(nome: str, numero: int | None = None, confirmado: bool = False) -> str
 def _url_completa(endereco: str) -> str:
     endereco = endereco.strip()
     if re.match(r"^(https?|file|about|data):", endereco, re.IGNORECASE):
+        if endereco.lower().startswith("file:") and not config.PERMITIR_ARQUIVOS:
+            raise ErroFlowa("abrir file:// está desligado, porque lê arquivos do computador. "
+                            "O dono liga com FLOWA_BROWSER_ALLOW_FILES=1.")
         return endereco
     return f"https://{endereco}"
 
@@ -891,7 +1115,7 @@ def abas() -> str:
     for a in _h.list_tabs():
         marca = "→" if a["targetId"] == atual else " "
         linhas.append(f"{marca} {a['targetId'][:8]} [{rotulos.get(a.get('owner'), a.get('owner'))}] "
-                      f"{texto.limpar(texto.sem_marcador(a.get('title') or ''))[:60]} | {_mascarar_url(a.get('url') or '')}")
+                      f"{texto.limpar(texto.sem_marcador(a.get('title') or ''))[:60]} | {_mascarar_url(a.get('url') or '')[:200]}")
     return _delimitar(linhas, "abas")
 
 
@@ -917,11 +1141,15 @@ def fechar_aba(prefixo: str | None = None) -> str:
     return f"ok: aba {str(fechada)[:8]} fechada"
 
 
-def dialogo(aceitar: bool = True, texto_da_resposta: str | None = None) -> str:
-    """Responde ao diálogo aberto (alert, confirm, prompt)."""
+def dialogo(aceitar: bool = True, texto_da_resposta: str | None = None, confirmado: bool = False) -> str:
+    """Responde ao diálogo aberto (alert, confirm, prompt). Aceitar um que pergunta por ação sensível pede confirmado."""
     aberto = _dialogo_aberto()
     if not aberto:
         return "não há diálogo aberto"
+    pergunta = aberto.get("type") != "alert"  # um aviso (alert) não decide nada: aceitar só o fecha
+    if aceitar and pergunta and confirmado is not True and _nome_sensivel(texto.limpar(aberto.get("message"))):
+        raise ErroFlowa(f"ação sensível ao aceitar o diálogo {_fala_do_site(aberto)}: só com confirmação explícita do dono. "
+                        "Depois do OK dele, repita com confirmado=True.")
     _, sessao = _aba()
     parametros = {"accept": bool(aceitar)}
     if texto_da_resposta is not None:
@@ -947,10 +1175,25 @@ def print_de_excecao(caminho: str) -> str:
 
 # ---------------------------------------------------------------- rede e console
 
-def rede(filtro: str | None = None, todos: bool = False, corpo: str | None = None,
-         envio: str | None = None, limite: int = 30) -> str:
-    """Chamadas de rede que a página fez (por padrão só XHR e fetch).
+def _documentos_da_pagina() -> tuple[set[str], set[str]]:
+    """O que pertence à página que está na aba agora: os documentos (a página e os quadros do mesmo processo) e as sessões
+    dos quadros de outro processo achados na última leitura."""
+    aba, sessao = _aba()
+    def juntar(no: dict) -> set[str]:
+        achados = {no["frame"].get("loaderId")}
+        for filho in no.get("childFrames") or []:
+            achados |= juntar(filho)
+        return achados
+    documentos = juntar(_cdp("Page.getFrameTree", sessao)["frameTree"])
+    quadros = {i["sessao"] for i in (_carregar_estado(aba) or {}).get("itens", []) if i.get("sessao")}
+    return documentos, quadros
 
+
+def rede(filtro: str | None = None, todos: bool = False, corpo: str | None = None,
+         envio: str | None = None, limite: int = 30, historico: bool = False) -> str:
+    """Chamadas de rede que a página atual fez (por padrão só XHR e fetch).
+
+    `historico=True`: inclui as das páginas anteriores e de outras abas do agente.
     `filtro`: trecho da URL. `todos=True`: inclui imagens, scripts etc.
     `corpo="<id>"`: devolve o corpo da resposta daquela chamada.
     `envio="<id>"`: devolve o corpo que a página enviou (POST, PUT).
@@ -963,7 +1206,7 @@ def rede(filtro: str | None = None, todos: bool = False, corpo: str | None = Non
         except RuntimeError as erro:
             raise ErroFlowa(f"essa chamada não tem corpo enviado ou não está mais disponível ({str(erro)[:80]})") from None
         limite_do_corpo = config.TAMANHO_MAXIMO_DO_CORPO
-        return _delimitar(_sem_segredos(dados)[:limite_do_corpo].splitlines(), "rede",
+        return _delimitar(_sem_segredos(_mascarar_corpo(dados))[:limite_do_corpo].splitlines(), "rede",
                           [f"cortado em {limite_do_corpo} caracteres"] if len(dados) > limite_do_corpo else None)
     if corpo:
         _, sessao = _aba()
@@ -972,14 +1215,18 @@ def rede(filtro: str | None = None, todos: bool = False, corpo: str | None = Non
         except RuntimeError as erro:
             raise ErroFlowa(f"o corpo dessa chamada não está mais disponível ({str(erro)[:80]})") from None
         conteudo = "(binário em base64)" if r.get("base64Encoded") else r.get("body", "")
-        return _delimitar(_sem_segredos(conteudo)[:8000].splitlines(), "rede",
+        return _delimitar(_sem_segredos(_mascarar_corpo(conteudo))[:8000].splitlines(), "rede",
                           ["cortado em 8000 caracteres"] if len(conteudo) > 8000 else None)
     chamadas: dict[str, dict] = {}
     avisos = []
+    # com diálogo aberto a página não responde: mostra o histórico em vez de ficar esperando
+    da_pagina = None if historico or _dialogo_aberto() else _documentos_da_pagina()
     for r in _diario():
         if r["t"] == "aviso":
             avisos.append(r["texto"])
         elif r["t"] == "pedido":
+            if da_pagina and r.get("l") not in da_pagina[0] and r.get("s") not in da_pagina[1]:
+                continue
             chamadas[r["id"]] = dict(r)
         elif r.get("id") in chamadas:
             chamadas[r["id"]].update({k: v for k, v in r.items() if k not in ("t", "id")})
@@ -1131,6 +1378,9 @@ _ACHAR_TEXTO = """(alvo) => {
   const dono = el.closest('button,a,[role=button],[role=link],[role=menuitem],[role=option],label,summary,[onclick]') || el;
   const de = (n) => [n.getAttribute('aria-label'), n.getAttribute('title'), n.value, (n.textContent || '').replace(/\\s+/g, ' ').slice(0, 200)];
   const nomes = de(dono);
+  const campo = dono.tagName === 'LABEL' && dono.control;  // clicar no rótulo aciona o campo: valem os nomes dele
+  if (campo) nomes.push(...de(campo), ...[...(campo.labels || [])].map((l) => l.textContent),
+    ...(campo.getAttribute('aria-labelledby') || '').split(/\\s+/).map((i) => (document.getElementById(i) || {}).textContent));
   // controle feito só de div: sobe enquanto o bloco é pequeno (um rótulo partido em pedaços), sem pegar a lista inteira
   for (let n = el.parentElement, i = 0; n && n !== document.body && i < 4; n = n.parentElement, i++) {
     if (n.childElementCount > 3 || (n.textContent || '').trim().length > 120) break;
@@ -1154,7 +1404,7 @@ def clicar_texto(texto: str, confirmado: bool = False) -> str:
     if not r["ok"]:
         raise ErroFlowa(f"o texto \"{texto}\" está coberto por outro elemento ({r['cobre']}). Feche o que está na frente.")
     for rotulo in r.get("nomes", []):  # "Confirmar" dentro de um botão "Confirmar pagamento"
-        _barrar_acao_sensivel("no controle da página", re.sub(r"\s+", " ", rotulo).strip(), confirmado)
+        _barrar_acao_sensivel("no controle da página", _texto_mod.limpar(rotulo), confirmado)
     _mouse(sessao, r["x"], r["y"])
     return _relatar(f"clicar no texto \"{texto}\"", estado, sessao, abas_antes, erros)
 
@@ -1331,14 +1581,34 @@ def _procurar_opcao(sessao: str, pergunta: str, resposta: str, medir: bool) -> d
     return json.loads(_avaliar(sessao, expressao))
 
 
-def _sem_acento(trecho: str) -> str:
-    """Forma de comparação: sem acentos, sem caracteres invisíveis e com letras de largura total normalizadas."""
-    return "".join(c for c in unicodedata.normalize("NFKD", trecho) if unicodedata.category(c) not in ("Mn", "Cf"))
+# Letras e sinais que não desenham nada na tela e não são das categorias removidas abaixo (preenchimentos do
+# hangul e o braille vazio): sem tirar, um deles no meio de "Excluir" escapava da confirmação.
+_INVISIVEIS = frozenset(map(chr, (0x115F, 0x1160, 0x2800, 0x1D159)))
+_CATEGORIAS_SEM_DESENHO = ("Mn", "Me", "Cf", "Cs", "Co", "Cn")
+
+
+def _sem_acento(trecho: str, no_lugar: str = "") -> str:
+    """Forma de comparação: sem acentos e com letras de largura total normalizadas. Cada caractere sem desenho
+    vira `no_lugar`."""
+    saida = []
+    for c in unicodedata.normalize("NFKD", trecho):
+        categoria = unicodedata.category(c)
+        if categoria == "Mn":
+            continue  # o acento separado pela normalização
+        sem_desenho = categoria in _CATEGORIAS_SEM_DESENHO or c in _INVISIVEIS or (categoria == "Cc" and c not in "\t\n\x0b\x0c\r")
+        saida.append(no_lugar if sem_desenho else c)
+    return "".join(saida)
+
+
+def _nome_sensivel(trecho: str) -> bool:
+    """Tem nome de ação sensível? O caractere sem desenho é tirado (partia uma palavra) e também trocado por
+    espaço (separava duas, como um ícone de fonte entre "Excluir" e "conta")."""
+    return any(config.NOMES_SENSIVEIS.search(_sem_acento(trecho, lugar)) for lugar in ("", " "))
 
 
 def _barrar_acao_sensivel(onde: str, trecho: str, confirmado: bool) -> None:
     """Trava de ação sensível sem diferenciar acentos ("Submít" é "Submit")."""
-    if confirmado is not True and config.NOMES_SENSIVEIS.search(_sem_acento(trecho)):
+    if confirmado is not True and _nome_sensivel(trecho):
         raise ErroFlowa(f"ação sensível {onde} \"{trecho[:config.TAMANHO_MAXIMO_DO_NOME]}\": só com confirmação explícita do dono. "
                         "Depois do OK dele, repita com confirmado=True.")
 

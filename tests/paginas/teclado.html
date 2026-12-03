@@ -1,0 +1,18 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Teclado</title>
+<!-- Exercita: item sem área visível, caixa nomeada só pelo rótulo, setas em grupo de rádio e Enter num botão comum. -->
+<form onsubmit="event.preventDefault();registrar('enviado '+(event.submitter?event.submitter.textContent:'?'))">
+  <input type="checkbox" aria-label="Lembrar de mim" onchange="registrar('lembrar='+this.checked)" style="width:0;height:0;margin:0;padding:0;border:0;appearance:none">
+  <input type="text" aria-label="Cupom" style="width:0;height:0;margin:0;padding:0;border:0">
+  <button>Pagar agora</button>
+</form>
+<p><input type="checkbox" id="conta" onchange="registrar('conta='+this.checked)"><label for="conta">Excluir minha conta</label></p>
+<fieldset onchange="registrar('forma='+event.target.value)">
+  <label><input type="radio" name="forma" value="boleto" checked> Boleto</label>
+  <label><input type="radio" name="forma" value="agora"> Pagar agora</label>
+</fieldset>
+<form onsubmit="event.preventDefault();registrar('enviado '+event.submitter.textContent)">
+  <button>Buscar</button> <button>Excluir tudo</button>
+</form>
+<p role="status" id="diario">diario:</p>
+<script>function registrar(t){document.getElementById('diario').textContent+=' | '+t}</script>
+</html>

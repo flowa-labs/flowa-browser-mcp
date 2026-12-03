@@ -20,11 +20,11 @@ def test_ler_formulario_numera_os_itens(flowa, paginas):
 def test_ciclo_completo_sem_print(flowa, paginas):
     s = flowa("abrir", paginas.url("formulario.html"))
     assert "ok:" in flowa("agir", str(s.numero_de('campo "Nome"')), "preencher", "Maria Teste").texto
-    flowa("agir", str(s.numero_de('campo "E-mail"')), "preencher", "maria@exemplo.com")
+    flowa("agir", str(s.numero_de('campo "E-mail"')), "preencher", "maria@example.com")
     assert "Santa Catarina" in flowa("agir", str(s.numero_de('lista "Estado"')), "escolher", "Santa Catarina").texto
     flowa("agir", str(s.numero_de('caixa "Aceito')), "marcar")
     fim = flowa("agir", str(s.numero_de('botão "Salvar"')), "clicar")
-    assert "+ Salvo: Maria Teste / maria@exemplo.com / SC / aceite=true" in fim.texto, fim.texto
+    assert "+ Salvo: Maria Teste / maria@example.com / SC / aceite=true" in fim.texto, fim.texto
     assert "- Aguardando" in fim.texto
 
 
@@ -208,14 +208,14 @@ def test_lote_preenche_o_formulario_numa_chamada(flowa, paginas):
     script = f"""
 print(lote([
     {{"numero": {n('campo "Nome"')}, "acao": "preencher", "valor": "Lote Único"}},
-    {{"numero": {n('campo "E-mail"')}, "acao": "preencher", "valor": "lote@exemplo.com"}},
+    {{"numero": {n('campo "E-mail"')}, "acao": "preencher", "valor": "lote@example.com"}},
     {{"numero": {n('lista "Estado"')}, "acao": "escolher", "valor": "Paraná"}},
     {{"numero": {n('caixa "Aceito')}, "acao": "marcar"}},
     {{"numero": {n('botão "Salvar"')}}},
 ]))
 """
     r = flowa(script=script)
-    assert "+ Salvo: Lote Único / lote@exemplo.com / PR / aceite=true" in r.texto, r.texto + r.erro
+    assert "+ Salvo: Lote Único / lote@example.com / PR / aceite=true" in r.texto, r.texto + r.erro
 
 
 def test_lote_para_no_item_recusado(flowa, paginas):

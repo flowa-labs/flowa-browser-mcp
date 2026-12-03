@@ -3,4 +3,4 @@
 ## Test
 
 - [ ] `python -m pytest` passes
-- [ ] Safety locks are not weakened
+- [ ] Safety checks are not weakened

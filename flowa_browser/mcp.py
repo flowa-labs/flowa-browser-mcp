@@ -3,7 +3,7 @@ sem abrir um processo novo a cada chamada. É só mais uma porta para o mesmo mo
 as funções são as de flowa_browser.api.
 
 Registrar no Claude Code:
-    claude mcp add --scope user flowa-browser -- <projeto>/.venv/bin/python -m flowa_browser.mcp
+    claude mcp add --scope user flowa-browser -- flowa-browser-mcp
 Com FLOWA_BROWSER_REAL=1 no ambiente, usa o navegador do dia a dia em vez do navegador Flowa.
 """
 from __future__ import annotations
@@ -33,8 +33,8 @@ FERRAMENTAS = {
                                                                     "marcar", "desmarcar", "passar", "focar", "arquivo", "senha"]},
               "valor": TEXTO, "confirmado": SIM_NAO}, ["numero"]),
     "tecla": ("Aperta uma tecla (Enter, Tab, Escape, setas...). Com numero, foca o item antes.", {"nome": TEXTO, "numero": NUMERO, "confirmado": SIM_NAO}, ["nome"]),
-    "rede": ("Chamadas de rede da página (XHR e fetch). corpo=<id> devolve a resposta; envio=<id> devolve o que foi enviado.",
-             {"filtro": TEXTO, "todos": SIM_NAO, "corpo": TEXTO, "envio": TEXTO}, []),
+    "rede": ("Chamadas de rede da página atual (XHR e fetch); historico=true inclui as anteriores. corpo=<id> devolve a resposta; envio=<id> devolve o que foi enviado.",
+             {"filtro": TEXTO, "todos": SIM_NAO, "corpo": TEXTO, "envio": TEXTO, "historico": SIM_NAO}, []),
     "console": ("Erros e avisos do console da página, com arquivo e linha.", {"todos": SIM_NAO}, []),
     "emular": ("Simula celular ou tablet, rede lenta e processador fraco. Sem argumentos, desliga.",
                {"dispositivo": {"type": "string", "enum": ["celular", "tablet"]},
@@ -55,8 +55,35 @@ FERRAMENTAS = {
     "fechar_aba": ("Fecha a aba atual do agente, ou a indicada.", {"prefixo": TEXTO}, []),
     "voltar": ("Volta uma página no histórico e devolve a leitura.", {}, []),
     "recarregar": ("Recarrega a página e devolve a leitura.", {}, []),
-    "dialogo": ("Responde ao diálogo aberto (alert, confirm, prompt).", {"aceitar": SIM_NAO, "texto_da_resposta": TEXTO}, []),
+    "dialogo": ("Responde ao diálogo aberto (alert, confirm, prompt). Aceitar um que pergunta por ação sensível pede confirmado=true.", {"aceitar": SIM_NAO, "texto_da_resposta": TEXTO, "confirmado": SIM_NAO}, []),
     "soltar": ("Fim da tarefa: libera as abas do agente.", {}, []),
+}
+
+# nome -> (título, efeito). "le": só leitura. "muda": mexe no navegador sem enviar nem apagar dado, ou devolve
+# dado que o cliente não deve buscar sem consentimento (corpo de chamadas, abas do dono).
+# "apaga": pode enviar, apagar ou fechar algo. São avisos ao cliente MCP: quem barra a ação é a trava do motor.
+MARCAS = {
+    "abrir": ("Abrir página", "muda"),
+    "ler": ("Ler página", "le"),
+    "agir": ("Agir em um item", "apaga"),
+    "tecla": ("Apertar tecla", "apaga"),
+    "rede": ("Ver chamadas de rede", "muda"),
+    "console": ("Ver erros do console", "le"),
+    "emular": ("Simular aparelho e rede", "muda"),
+    "lote": ("Várias ações de uma vez", "apaga"),
+    "desempenho": ("Medir carregamento", "le"),
+    "auditar": ("Auditar com Lighthouse", "apaga"),  # limpa o cache do navegador e o service worker do site
+    "estilos": ("Ver estilos de um item", "le"),
+    "arrastar": ("Arrastar item", "apaga"),
+    "clicar_texto": ("Clicar pelo texto", "apaga"),
+    "marcar_opcao": ("Marcar uma resposta", "apaga"),
+    "abas": ("Listar abas", "muda"),
+    "usar_aba": ("Trocar de aba", "muda"),
+    "fechar_aba": ("Fechar aba", "apaga"),
+    "voltar": ("Voltar uma página", "muda"),
+    "recarregar": ("Recarregar página", "apaga"),  # recarregar o resultado de um envio pode reenviar o formulário
+    "dialogo": ("Responder diálogo", "apaga"),
+    "soltar": ("Liberar as abas do agente", "apaga"),  # fecha as abas que o agente abriu
 }
 
 _api = None
@@ -104,7 +131,7 @@ def _argumento_invalido(nome: str, argumentos: dict) -> str | None:
 
 
 def _chamar(nome: str, argumentos: dict) -> tuple[str, bool]:
-    if nome not in FERRAMENTAS:
+    if not isinstance(nome, str) or nome not in FERRAMENTAS:
         return f"ferramenta desconhecida: {nome}", True
     problema = _argumento_invalido(nome, argumentos)
     if problema:
@@ -115,7 +142,7 @@ def _chamar(nome: str, argumentos: dict) -> tuple[str, bool]:
             api = _motor()
             if nome == "auditar":
                 from . import auditoria
-                return auditoria.auditar(argumentos["url"], os.environ["BU_CDP_URL"], argumentos.get("celular", True)), False
+                return api._sem_segredos(auditoria.auditar(argumentos["url"], os.environ["BU_CDP_URL"], argumentos.get("celular", True))), False
             try:
                 resultado = getattr(api, nome)(**argumentos)
             except (ConnectionError, FileNotFoundError):
@@ -123,24 +150,40 @@ def _chamar(nome: str, argumentos: dict) -> tuple[str, bool]:
                 _garantir_daemon(os.environ.get("FLOWA_BROWSER_REAL") == "1")
                 resultado = getattr(api, nome)(**argumentos)
         return api._sem_segredos(str(resultado)), False
-    except Exception as erro:  # o agente precisa receber a mensagem, não a queda do servidor
-        mensagem = f"erro: {erro}"
+    except (Exception, SystemExit) as erro:  # a mensagem vai ao agente; SystemExit é como o comando falha
+        mensagem = f"erro: {config.PRAZO_ESTOURADO} ({erro})" if isinstance(erro, TimeoutError) else f"erro: {str(erro).removeprefix('erro: ')}"
         return (_api._sem_segredos(mensagem) if _api else mensagem), True
+
+
+def _lista_de_ferramentas() -> list[dict]:
+    lista = []
+    for nome, (descricao, propriedades, obrigatorias) in FERRAMENTAS.items():
+        titulo, efeito = MARCAS[nome]
+        lista.append({"name": nome, "title": titulo, "description": descricao,
+                      "annotations": {"title": titulo, "readOnlyHint": efeito == "le", "destructiveHint": efeito == "apaga"},
+                      "inputSchema": {"type": "object", "properties": propriedades, "required": obrigatorias}})
+    return lista
 
 
 def _responder(ident, resultado=None, erro=None) -> None:
     mensagem = {"jsonrpc": "2.0", "id": ident, **({"error": erro} if erro else {"result": resultado})}
-    sys.__stdout__.write(json.dumps(mensagem, ensure_ascii=False) + "\n")
+    try:
+        linha = json.dumps(mensagem, ensure_ascii=False).encode("utf-8", "replace").decode("utf-8")  # meio caractere não derruba o servidor
+    except (ValueError, RecursionError):  # id que o cliente aninhou fundo demais para devolver
+        linha = json.dumps({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "pedido inválido"}})
+    sys.__stdout__.write(linha + "\n")
     sys.__stdout__.flush()
 
 
 def main() -> int:
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(errors="replace")  # byte inválido do cliente vira erro de JSON, não queda
     for linha in sys.stdin:
         if not linha.strip():
             continue
         try:
             pedido = json.loads(linha)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):  # JSON inválido, número gigante ou aninhamento sem fim
             _responder(None, erro={"code": -32700, "message": "JSON inválido"})
             continue
         if not isinstance(pedido, dict):
@@ -152,12 +195,12 @@ def main() -> int:
             _responder(ident, {"protocolVersion": VERSAO_DO_PROTOCOLO, "capabilities": {"tools": {}},
                                "serverInfo": {"name": "flowa-browser", "version": config.VERSAO}})
         elif metodo == "tools/list":
-            _responder(ident, {"tools": [
-                {"name": nome, "description": descricao,
-                 "inputSchema": {"type": "object", "properties": propriedades, "required": obrigatorias}}
-                for nome, (descricao, propriedades, obrigatorias) in FERRAMENTAS.items()]})
+            _responder(ident, {"tools": _lista_de_ferramentas()})
         elif metodo == "tools/call":
             parametros = pedido.get("params") or {}
+            if not isinstance(parametros, dict):
+                _responder(ident, erro={"code": -32602, "message": "params deve ser um objeto"})
+                continue
             texto, falhou = _chamar(parametros.get("name"), parametros.get("arguments") or {})
             _responder(ident, {"content": [{"type": "text", "text": texto}], "isError": falhou})
         elif metodo == "ping":

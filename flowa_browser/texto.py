@@ -37,7 +37,36 @@ class Leitura:
 
 
 def limpar(valor) -> str:
-    return re.sub(r"\s+", " ", str(valor if valor is not None else "")).strip()
+    # U+001C a U+001F e U+0085 são espaço para o Python e não para a página: ficam, e a trava de nome
+    # sensível os testa tirados (palavra partida) e como espaço (duas palavras)
+    return re.sub(r"[^\S\x1c-\x1f\x85]+", " ", str(valor if valor is not None else "")).strip()
+
+
+# Caracteres de controle vindos do site: num terminal apagam ou falsificam linhas (sequências de escape) ou
+# forçam a ordem do texto. Ficam quebra de linha, tabulação e as marcas de direção usadas em texto comum.
+_CONTROLES = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f" + chr(0x202D) + chr(0x202E) + "]")
+
+
+def sem_controles(conteudo: str) -> str:
+    return _CONTROLES.sub("", conteudo)
+
+
+class SaidaLimpa:
+    """Saída que tira os controles de tudo o que for escrito: no modo script, o agente imprime relatos e
+    erros que levam texto do site."""
+
+    def __init__(self, destino):
+        self._destino = destino
+
+    def write(self, conteudo: str) -> int:
+        return self._destino.write(sem_controles(conteudo))
+
+    def writelines(self, linhas) -> None:
+        for linha in linhas:
+            self.write(linha)
+
+    def __getattr__(self, nome):
+        return getattr(self._destino, nome)
 
 
 def sem_marcador(titulo: str) -> str:
@@ -91,7 +120,9 @@ def converter(nos: list[dict], sessao: str | None, leitura: Leitura | None = Non
         if papel == "combobox":
             opcoes = opcoes_de(no)
             if opcoes:
-                mostradas = ", ".join(opcoes[:config.MAXIMO_DE_OPCOES_MOSTRADAS])
+                corte = config.TAMANHO_MAXIMO_DA_OPCAO
+                mostradas = ", ".join(o if len(o) <= corte else o[:corte] + chr(0x2026)
+                                      for o in opcoes[:config.MAXIMO_DE_OPCOES_MOSTRADAS])
                 resto = f" e mais {len(opcoes) - config.MAXIMO_DE_OPCOES_MOSTRADAS}" if len(opcoes) > config.MAXIMO_DE_OPCOES_MOSTRADAS else ""
                 extras.append(f"(opções: {mostradas}{resto})")
         cauda = f" {' '.join(extras)}" if extras else ""

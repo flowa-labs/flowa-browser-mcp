@@ -5,7 +5,7 @@ roda um script no motor. O agente nunca chama o motor direto.
 
     flowa-browser abrir <url> [--nova]            flowa-browser ler [--busca T] [--modo itens|texto|completo] [--pagina N] [--mudancas]
     flowa-browser agir <n> <ação> [valor] [--confirmado]    flowa-browser tecla <nome> [n]
-    flowa-browser rede [--filtro T] [--todos] [--corpo ID] [--envio ID]   flowa-browser console [--todos]
+    flowa-browser rede [--filtro T] [--todos] [--historico] [--corpo ID] [--envio ID]   flowa-browser console [--todos]
     flowa-browser estilos <n>                     flowa-browser arrastar <de> <para>
     flowa-browser clicar-texto "<texto>" [--confirmado]   (controle sem número: lista ou aviso feito de div)
     flowa-browser marcar-opcao "<pergunta>" "<resposta>" [--confirmado]   (Sim/Não, rádio ou caixa que não aparece na leitura)
@@ -29,7 +29,7 @@ import sys
 import time
 import urllib.request
 
-from . import config
+from . import config, texto
 
 PRELUDIO = (
     "import sys as _sys\n"
@@ -37,8 +37,11 @@ PRELUDIO = (
     "from flowa_browser.api import *\n"
     "from flowa_browser.api import ErroFlowa as _ErroFlowa\n"
     "from flowa_browser.api import _sem_segredos as _ss\n"
+    "from flowa_browser.texto import SaidaLimpa as _SaidaLimpa\n"
+    "_sys.stdout, _sys.stderr = _SaidaLimpa(_sys.stdout), _SaidaLimpa(_sys.stderr)\n"
 )
-RODAPE_DE_VERBO = "except _ErroFlowa as _e:\n    print(_ss(f'erro: {_e}'))\n    _sys.exit(3)\n"
+RODAPE_DE_VERBO = ("except _ErroFlowa as _e:\n    print(_ss(f'erro: {_e}'))\n    _sys.exit(3)\n"
+                   "except TimeoutError as _e:\n    print(_ss(" + repr(f"erro: {config.PRAZO_ESTOURADO} (") + " + str(_e) + ')'))\n    _sys.exit(3)\n")
 
 
 
@@ -187,7 +190,7 @@ def script_do_verbo(argv: list[str]) -> str:
     g = sub.add_parser("agir"); g.add_argument("numero", type=int); g.add_argument("acao", nargs="?", default="clicar")
     g.add_argument("valor", nargs="?"); g.add_argument("--confirmado", action="store_true")
     t = sub.add_parser("tecla"); t.add_argument("nome"); t.add_argument("numero", nargs="?", type=int); t.add_argument("--confirmado", action="store_true")
-    r = sub.add_parser("rede"); r.add_argument("--filtro"); r.add_argument("--todos", action="store_true"); r.add_argument("--corpo"); r.add_argument("--envio")
+    r = sub.add_parser("rede"); r.add_argument("--filtro"); r.add_argument("--todos", action="store_true"); r.add_argument("--corpo"); r.add_argument("--envio"); r.add_argument("--historico", action="store_true")
     e = sub.add_parser("emular"); e.add_argument("--dispositivo"); e.add_argument("--rede"); e.add_argument("--cpu", type=float)
     c = sub.add_parser("console"); c.add_argument("--todos", action="store_true")
     sub.add_parser("abas")
@@ -199,7 +202,7 @@ def script_do_verbo(argv: list[str]) -> str:
     mo = sub.add_parser("marcar-opcao"); mo.add_argument("pergunta"); mo.add_argument("resposta"); mo.add_argument("--confirmado", action="store_true")
     for nome in ("voltar", "recarregar", "soltar", "desempenho"):
         sub.add_parser(nome)
-    d = sub.add_parser("dialogo"); d.add_argument("resposta", choices=("aceitar", "recusar")); d.add_argument("texto", nargs="?")
+    d = sub.add_parser("dialogo"); d.add_argument("resposta", choices=("aceitar", "recusar")); d.add_argument("texto", nargs="?"); d.add_argument("--confirmado", action="store_true")
     i = sub.add_parser("print"); i.add_argument("caminho")
     n = p.parse_args(argv)
     v = n.verbo
@@ -212,7 +215,7 @@ def script_do_verbo(argv: list[str]) -> str:
     if v == "tecla":
         return _chamada("tecla", n.nome, n.numero, confirmado=n.confirmado)
     if v == "rede":
-        return _chamada("rede", filtro=n.filtro, todos=n.todos, corpo=n.corpo, envio=n.envio)
+        return _chamada("rede", filtro=n.filtro, todos=n.todos, corpo=n.corpo, envio=n.envio, historico=n.historico)
     if v == "estilos":
         return _chamada("estilos", n.numero)
     if v == "arrastar":
@@ -230,7 +233,7 @@ def script_do_verbo(argv: list[str]) -> str:
     if v == "fechar":
         return _chamada("fechar_aba", n.id)
     if v == "dialogo":
-        return _chamada("dialogo", n.resposta == "aceitar", n.texto)
+        return _chamada("dialogo", n.resposta == "aceitar", n.texto, confirmado=n.confirmado)
     if v == "print":
         return _chamada("print_de_excecao", n.caminho)
     return _chamada(v)
@@ -249,7 +252,7 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         from . import auditoria
         resultado = auditoria.auditar(argv[1], os.environ.get("FLOWA_BROWSER_CDP_URL") or garantir_navegador_dedicado(), celular="--computador" not in argv)
-        print(resultado)
+        print(texto.sem_controles(resultado))
         return 1 if resultado.startswith("erro:") else 0
     if argv and argv[0] == "navegador":
         if argv[1:] == ["fechar"]:

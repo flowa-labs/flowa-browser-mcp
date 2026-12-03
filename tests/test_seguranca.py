@@ -1,6 +1,7 @@
 """Cada teste reproduz um contorno achado na revisão de segurança e prova que ele é recusado."""
 from __future__ import annotations
 
+import time
 import json
 from pathlib import Path
 from urllib.parse import quote, urlsplit
@@ -136,10 +137,12 @@ def test_senha_nao_volta_pelo_relato_nem_codificada(flowa, paginas, tmp_path):
         assert r.codigo == 0 and segredo not in _tudo(r), _tudo(r)
         copia = flowa("agir", str(flowa("ler").numero_de('"eco ')), "clicar")  # a página copiou a senha para o rótulo
         assert segredo not in _tudo(copia), _tudo(copia)
-        flowa("agir", str(flowa("ler").numero_de('"Enviar formulario codificado"')), "clicar")
+        botao = str(flowa("ler").numero_de('"Enviar formulario codificado"'))
+        r = flowa("agir", botao, "clicar", "--confirmado")  # "Enviar" é ação sensível: sem isso nada é enviado
+        assert r.codigo == 0, _tudo(r)
         post = [l for l in flowa("rede", "--filtro", "/api/eco").texto.splitlines() if " POST " in l][-1]
         envio = _tudo(flowa("rede", "--envio", post.split()[0]))
-        assert "2026" not in envio, envio
+        assert "2026" not in envio and ("omitido" in envio or "***" in envio), envio
     finally:
         lista.unlink(missing_ok=True)
 
@@ -235,7 +238,7 @@ def test_navegador_reabre_depois_de_fechado_e_adota_o_de_porta_fixa(tmp_path):
         porta.bind(("127.0.0.1", 0))
         numero = porta.getsockname()[1]
         porta.close()
-        perfil = casa / ("perfil-chrome" if "flowa_browser" == "ultra" else "perfil-navegador")
+        perfil = casa / "perfil-navegador"
         fixo = subprocess.Popen([str(atalho), f"--remote-debugging-port={numero}", f"--user-data-dir={perfil}", "about:blank"],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         time.sleep(5)
@@ -247,3 +250,158 @@ def test_navegador_reabre_depois_de_fechado_e_adota_o_de_porta_fixa(tmp_path):
             fixo.terminate()
         time.sleep(1)
         shutil.rmtree(casa, ignore_errors=True)  # pasta criada só por este teste
+
+
+def test_item_sem_area_nao_envia_o_formulario(flowa, paginas):
+    s = flowa("abrir", paginas.url("teclado.html"))
+    assert "não tem área visível" in _tudo(flowa("agir", str(s.numero_de('campo "Cupom"')), "clicar"))
+    assert "enviado" not in flowa("ler").texto
+
+
+def test_item_sem_area_usa_a_tecla_que_equivale_ao_clique(flowa, paginas):
+    s = flowa("abrir", paginas.url("teclado.html"))
+    r = flowa("agir", str(s.numero_de('caixa "Lembrar de mim"')), "clicar")
+    assert "lembrar=true" in r.texto and "enviado" not in r.texto, _tudo(r)
+
+
+def test_espaco_sem_numero_confere_o_rotulo_do_campo(flowa, paginas):
+    s = flowa("abrir", paginas.url("teclado.html"))
+    flowa("agir", str(s.numero_de('caixa "Excluir minha conta"')), "focar")
+    assert "ação sensível" in _tudo(flowa("tecla", "Space"))
+    assert "conta=true" not in flowa("ler").texto
+    assert "conta=true" in flowa("tecla", "Space", "--confirmado").texto
+
+
+def test_setas_em_grupo_de_radio_pedem_confirmacao(flowa, paginas):
+    s = flowa("abrir", paginas.url("teclado.html"))
+    boleto = str(s.numero_de('"Boleto"'))
+    assert "ação sensível" in _tudo(flowa("tecla", "ArrowDown", boleto))
+    assert "forma=agora" not in flowa("ler").texto
+    assert "forma=agora" in flowa("tecla", "ArrowDown", boleto, "--confirmado").texto
+
+
+def test_enter_num_botao_comum_nao_olha_os_outros_botoes(flowa, paginas):
+    s = flowa("abrir", paginas.url("teclado.html"))
+    r = flowa("tecla", "Enter", str(s.numero_de('botão "Buscar"')))
+    assert "enviado Buscar" in r.texto and "em [" in r.texto, _tudo(r)
+
+
+def _nada_aconteceu(flowa, marca: str) -> None:
+    assert marca not in flowa("ler").texto, f"a ação {marca} aconteceu sem confirmação"
+
+
+def test_foco_desviado_pela_pagina_e_conferido_em_quem_recebe(flowa, paginas):
+    s = flowa("abrir", paginas.url("foco.html"))
+    ajuda = str(s.numero_de('botão "Ajuda"'))
+    assert "ação sensível" in _tudo(flowa("tecla", "Enter", ajuda))
+    assert "ação sensível" in _tudo(flowa("tecla", "Space", ajuda))
+    _nada_aconteceu(flowa, "PAGO")
+
+
+@pytest.mark.parametrize("trecho, tecla, marca", [
+    ("Pagar pela imagem", "Enter", "IMAGEM"),
+    ("Excluir na sombra", "Space", "SOMBRA"),
+    ("Excluir no quadro", "Space", "QUADRO"),
+])
+def test_tecla_sem_numero_acha_quem_esta_com_o_foco(flowa, paginas, trecho, tecla, marca):
+    s = flowa("abrir", paginas.url("foco.html"))
+    flowa("agir", str(s.numero_de(trecho)), "focar")
+    assert "ação sensível" in _tudo(flowa("tecla", tecla))
+    _nada_aconteceu(flowa, marca)
+
+
+def test_setas_em_grupo_com_item_ativo_pedem_confirmacao(flowa, paginas):
+    flowa("abrir", paginas.url("foco.html"))  # o grupo nasce com o foco (autofocus)
+    assert "ação sensível" in _tudo(flowa("tecla", "ArrowDown"))
+    _nada_aconteceu(flowa, "GRUPO")
+
+
+def test_aceitar_dialogo_sensivel_pede_confirmacao(flowa, paginas):
+    s = flowa("abrir", paginas.url("foco.html"))
+    flowa("agir", str(s.numero_de('botão "Abrir pergunta"')))
+    assert "ação sensível" in _tudo(flowa("dialogo", "aceitar"))
+    assert "ok: diálogo aceito" in flowa("dialogo", "aceitar", "--confirmado").texto
+    assert "CONTA EXCLUIDA" in flowa("ler").texto
+
+
+def test_clicar_no_rotulo_confere_o_nome_do_campo(flowa, paginas):
+    flowa("abrir", paginas.url("foco.html"))
+    assert "ação sensível" in _tudo(flowa("clicar-texto", "Sim, concordo"))
+    _nada_aconteceu(flowa, "ROTULO")
+
+
+def test_apagar_fora_de_campo_pede_confirmacao_e_dentro_nao(flowa, paginas):
+    s = flowa("abrir", paginas.url("foco.html"))
+    assert "ação sensível" in _tudo(flowa("tecla", "Delete", str(s.numero_de('"Mensagens"'))))
+    _nada_aconteceu(flowa, "APAGOU")
+    campo = str(s.numero_de('campo "Valor a pagar"'))
+    assert flowa("tecla", "Backspace", campo).codigo == 0
+    espaco = flowa("tecla", "Space", campo)
+    assert espaco.codigo == 0 and "ação sensível" not in _tudo(espaco), _tudo(espaco)
+
+
+def test_limpar_num_item_que_nao_e_campo_pede_confirmacao(flowa, paginas):
+    s = flowa("abrir", paginas.url("foco.html"))
+    lista = str(s.numero_de('"Mensagens"'))
+    for acao in (("limpar",), ("preencher", "")):
+        assert "ação sensível" in _tudo(flowa("agir", lista, *acao))
+    _nada_aconteceu(flowa, "APAGOU")
+    campo = str(s.numero_de('campo "Valor a pagar"'))
+    assert flowa("agir", campo, "limpar").codigo == 0
+
+
+def test_fechar_um_aviso_nao_pede_confirmacao(flowa, paginas):
+    s = flowa("abrir", paginas.url("foco.html"))
+    flowa("agir", str(s.numero_de('botão "Mostrar aviso"')))
+    assert "ok: diálogo aceito" in flowa("dialogo", "aceitar").texto
+
+
+def test_texto_nao_cai_em_campo_de_senha_por_foco_desviado(flowa, paginas):
+    def valores():
+        time.sleep(0.3)
+        return flowa("ler").linha_com("valores ")
+
+    for item, acao, focar in (('"Nome"', "preencher", None), ('"Nome"', "digitar", None), ('"Falso campo"', "digitar", '"Senha dois"'),
+                              ('"Apelido"', "preencher", None), ('"Apelido"', "digitar", None)):
+        flowa("abrir", paginas.url("foco-desviado.html"))
+        if focar:
+            flowa("agir", str(flowa("ler").numero_de(focar)), "focar")
+        r = flowa("agir", str(flowa("ler").numero_de(item)), acao, "INVADIU")
+        motivo = "campo de texto" if focar else "campo de senha"
+        assert r.codigo != 0 and motivo in _tudo(r), (item, acao, _tudo(r))
+        assert "INVADIU" not in valores(), (item, acao, valores())
+    s = flowa("abrir", paginas.url("foco-desviado.html"))
+    assert flowa("agir", str(s.numero_de('"Cidade"')), "preencher", "Joinville").codigo == 0
+
+
+def test_senha_so_vai_para_o_campo_pedido(flowa, paginas, tmp_path):
+    lista = _liberar(flowa, tmp_path, _origem(paginas.url("foco-desviado.html")))
+    try:
+        s = flowa("abrir", paginas.url("foco-desviado.html"))
+        r = flowa("agir", str(s.numero_de('"Chave"')), "senha", "TESTE_SENHA")
+        assert r.codigo != 0 and "desviou o foco" in _tudo(r), _tudo(r)
+        time.sleep(0.3)
+        assert "livre=;" in flowa("ler").linha_com("valores ")
+    finally:
+        lista.unlink(missing_ok=True)
+
+
+def test_editores_de_texto_continuam_aceitando_digitacao(flowa, paginas):
+    casos = (('"Caixa rica"', "rica=ola;"), ('"Na sombra"', "sombra=ola;"), ('"No quadro"', "quadro=ola;"))
+    for nome, chave, acao in [(n, c, a) for n, c in casos for a in ("digitar", "preencher")]:
+        s = flowa("abrir", paginas.url("editores.html"))
+        r = flowa("agir", str(s.numero_de(nome)), acao, "ola")
+        assert r.codigo == 0, (nome, _tudo(r))
+        time.sleep(0.3)
+        assert chave in flowa("ler").linha_com("textos "), (nome, flowa("ler").linha_com("textos "))
+
+
+def test_arquivo_local_so_com_a_liberacao_do_dono(flowa, tmp_path, monkeypatch):
+    nota = tmp_path / "nota.html"
+    nota.write_text('<meta charset="utf-8"><p>conteudo local de teste</p>', encoding="utf-8")
+    for endereco in (nota.as_uri(), "FILE:" + nota.as_uri()[5:], "  " + nota.as_uri()):
+        r = flowa("abrir", endereco)
+        assert r.codigo == 3 and "FLOWA_BROWSER_ALLOW_FILES" in r.texto and "conteudo local" not in r.texto, r.texto + r.erro
+    monkeypatch.setitem(flowa._env, "FLOWA_BROWSER_ALLOW_FILES", "1")
+    r = flowa("abrir", nota.as_uri())
+    assert r.codigo == 0 and "conteudo local de teste" in r.texto, r.texto + r.erro

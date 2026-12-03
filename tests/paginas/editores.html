@@ -1,0 +1,11 @@
+<!doctype html><meta charset="utf-8"><title>Editores</title>
+<div id="rica" contenteditable="true" role="textbox" aria-label="Caixa rica"></div>
+<div id="h"></div>
+<iframe id="q" srcdoc="<input aria-label='No quadro'>"></iframe>
+<p id="s">aguardando</p>
+<script>
+const sombra = document.getElementById("h").attachShadow({mode: "closed"});
+sombra.innerHTML = '<input aria-label="Na sombra">';
+setInterval(() => { const q = document.getElementById("q").contentDocument, i = q && q.querySelector("input");
+  document.getElementById("s").textContent = "textos rica=" + document.getElementById("rica").innerText.trim() + "; sombra=" + sombra.querySelector("input").value + "; quadro=" + (i ? i.value : "") + ";"; }, 50);
+</script>

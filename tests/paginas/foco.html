@@ -1,0 +1,23 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Foco</title>
+<!-- Exercita quem de fato recebe a tecla: foco desviado pela página, imagem com nome no alt, sombra fechada, quadro,
+     grupo com aria-activedescendant, diálogo sensível, rótulo de caixa e campo de texto com palavra sensível. -->
+<button id="ajuda" onfocus="document.getElementById('desviado').focus()">Ajuda</button>
+<button id="desviado" onclick="registrar('PAGO')">Pagar agora</button>
+<p><input type="image" id="imagem" alt="Pagar pela imagem" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" width="40" height="20" onclick="registrar('IMAGEM')"></p>
+<div id="hospedeiro"></div>
+<iframe title="quadro" width="300" height="60" srcdoc="<input type=checkbox aria-label='Excluir no quadro' onchange='parent.registrar(&quot;QUADRO&quot;)'>"></iframe>
+<div role="radiogroup" tabindex="0" autofocus aria-label="Forma" aria-activedescendant="um"
+     onkeydown="if(event.key==='ArrowDown'){registrar('GRUPO')}"><div role="radio" id="um" aria-checked="true">Cartão</div><div role="radio" aria-checked="false">Pagar com pix</div></div>
+<button onclick="alert('Pagamento aprovado')">Mostrar aviso</button>
+<button onclick="if(confirm('Excluir sua conta permanentemente?')){registrar('CONTA EXCLUIDA')}">Abrir pergunta</button>
+<p><label><input type="checkbox" aria-label="Excluir tudo da conta" onchange="registrar('ROTULO')"> Sim, concordo</label></p>
+<p><input type="text" aria-label="Valor a pagar"></p>
+<div role="listbox" tabindex="0" aria-label="Mensagens" onkeydown="if(event.key==='Delete'||event.key==='Backspace'){registrar('APAGOU')}"><div role="option" aria-selected="true">Mensagem um</div></div>
+<p role="status" id="diario">diario:</p>
+<script>
+function registrar(t){document.getElementById('diario').textContent+=' | '+t}
+const sombra=document.getElementById('hospedeiro').attachShadow({mode:'closed'});
+sombra.innerHTML='<label><input type="checkbox"> Excluir na sombra</label>';
+sombra.querySelector('input').addEventListener('change',()=>registrar('SOMBRA'));
+</script>
+</html>

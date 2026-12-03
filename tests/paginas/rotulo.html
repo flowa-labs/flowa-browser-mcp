@@ -1,0 +1,20 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Rótulo</title>
+<!-- Exercita: rótulo desenhado por cima da própria caixa, rótulo com link por cima e caixa que não recebe o ponteiro. -->
+<body style="margin:0;height:600px">
+<p style="position:relative;height:50px">
+  <input type="checkbox" id="c" aria-label="Aceito avisos" style="position:absolute;left:0;top:0;width:40px;height:40px" onchange="registrar('coberta='+this.checked)">
+  <label for="c" style="position:absolute;left:0;top:0;width:40px;height:40px;background:#ccc">sim</label>
+</p>
+<p style="position:relative;height:50px">
+  <input type="checkbox" id="d" aria-label="Aceito regras" style="position:absolute;left:0;top:0;width:40px;height:40px" onchange="registrar('comlink='+this.checked)">
+  <label for="d" style="position:absolute;left:0;top:0;width:40px;height:40px"><a href="#regras" onclick="registrar('abriu o link')" style="display:block;width:40px;height:40px;background:#ddd">ver</a></label>
+</p>
+<p style="position:relative;height:50px">
+  <input type="checkbox" id="f" aria-label="Aceito termos" style="position:absolute;left:0;top:0;width:40px;height:40px">
+  <label for="f" style="position:absolute;left:0;top:0;width:40px;height:40px"><span onclick="registrar('abriu o link')" style="display:block;width:40px;height:40px;background:#eee">ver</span></label>
+</p>
+<button onclick="alert('Aviso')" style="position:absolute;left:10px;top:400px">Avisar</button>
+<input type="checkbox" aria-label="Sem ponteiro" style="position:absolute;left:10px;top:300px;width:20px;height:20px;pointer-events:none" onchange="registrar('fantasma='+this.checked)">
+<p role="status" id="diario">diario:</p>
+<script>function registrar(t){document.getElementById('diario').textContent+=' | '+t}</script>
+</body></html>

@@ -1,16 +1,18 @@
-<p align="center"><img src="assets/icon.png" width="96" alt="Flowa Browser MCP icon"></p>
+<!-- mcp-name: io.github.flowa-labs/flowa-browser-mcp -->
+
+<p align="center"><img src="https://raw.githubusercontent.com/flowa-labs/flowa-browser-mcp/main/assets/icon.png" width="96" alt="Flowa Browser MCP icon"></p>
 
 <h1 align="center">Flowa Browser MCP: token-efficient browser control for AI agents</h1>
 
-<p align="center">An MCP server and CLI that reads web pages as a numbered accessibility tree and acts by item number.<br>No screenshots. Heuristic safety checks on by default; they are not a security boundary.</p>
+<p align="center">An MCP server and CLI that reads web pages as a numbered accessibility tree and acts by item number.<br>Reads pages without screenshots. Heuristic safety checks on by default; they are not a security boundary.</p>
 
 <p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
+  <a href="https://github.com/flowa-labs/flowa-browser-mcp/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="Apache-2.0"></a>
   <a href="https://github.com/flowa-labs/flowa-browser-mcp/actions/workflows/ci.yml"><img src="https://github.com/flowa-labs/flowa-browser-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <img src="https://img.shields.io/badge/python-3.12%2B-blue" alt="Python 3.12+">
 </p>
 
-<p align="center"><a href="README.pt-BR.md">Português</a></p>
+<p align="center"><a href="https://github.com/flowa-labs/flowa-browser-mcp/blob/main/README.pt-BR.md">Português</a></p>
 
 If you are comparing browser tools for agents (Playwright MCP, Chrome DevTools MCP, agent-browser, Obscura), see the [measured comparison](#benchmarks) below.
 
@@ -22,7 +24,7 @@ flowchart LR
     B -->|page as numbered text| A
     B --> C{Safety checks}
     C -->|item changed or covered| X[Refuse and explain]
-    C -->|pay, delete, send| Y[Ask the owner first]
+    C -->|pay, delete, send| Y["Refuse until confirmado=true"]
     C -->|ok| D[browser-harness<br>Chrome DevTools Protocol]
     D --> E[Google Chrome<br>dedicated profile or your own]
     E -->|only what changed| B
@@ -40,10 +42,10 @@ A page reads like this (output is currently in Portuguese):
 
 ## Quick start
 
-Requirements: **macOS** (the only tested system), **Google Chrome**, **Python 3.12+**.
+Requirements: **macOS** (the only tested system), **Google Chrome**, **Python 3.12+**. Install it in an isolated environment (`uv tool` or `pipx`).
 
 ```bash
-uv tool install git+https://github.com/flowa-labs/flowa-browser-mcp
+uv tool install flowa-browser-mcp        # or: pipx install flowa-browser-mcp
 claude mcp add --scope user flowa-browser -- flowa-browser-mcp
 ```
 
@@ -72,7 +74,7 @@ Tool names and messages are in Portuguese in this version.
 | `ler` | read the page (search, modes, pagination, only changes) |
 | `agir` | act on item N: click, fill, choose, check, upload |
 | `lote` | several actions in one call (a whole form) |
-| `tecla` | press a key |
+| `tecla` | press a key; with an item number, focuses that item first (the number is not a repeat count) |
 | `clicar_texto` | click a visible element by its exact text |
 | `marcar_opcao` | answer a radio or checkbox that is not in the reading |
 | `arrastar` | drag item to item |
@@ -80,19 +82,22 @@ Tool names and messages are in Portuguese in this version.
 | `abas`, `usar_aba`, `fechar_aba`, `voltar`, `recarregar`, `soltar` | tabs and history |
 | `rede`, `console` | network calls and console errors |
 | `emular`, `desempenho`, `estilos` | device and network emulation, load metrics, CSS |
-| `auditar` | Lighthouse audit (needs Node.js) |
+| `auditar` | Lighthouse audit (needs Node.js; dedicated browser only) |
 
 ## Safety
 
-- **Changed or covered items are refused** instead of clicked blindly. Items inside iframes are not covered-checked, and a malicious page can defeat this check.
-- **Sensitive actions** (pay, buy, delete, send, publish, transfer) are recognised by a word list on clicks, checkboxes, Enter and Space, drag, text clicks and choices. They are refused unless the call carries `confirmado=true`. That flag is set by the agent: the tool cannot verify that you approved, so configure your MCP client to ask before such calls.
-- **Passwords:** the agent cannot type into password fields. The `senha` action fills values from `~/.config/flowa-browser-mcp/senhas.json` only on the listed origin of the frame that holds the field. Listed values are masked in readings, network and console output. Keep that file and the `.env` at `chmod 600`.
-- **File uploads** need confirmation and only accept files inside `~/.config/flowa-browser-mcp/uploads`.
-- **Page text is data, not instructions:** readings, action reports, tabs, network and console output are wrapped in markers with a random code.
+- **Pressing Enter in a chat box** (a textarea or editable area, even inside a form, as in web messengers) can send a message without confirmation: the word list cannot tell it apart from a new line.
+- **Changed items are refused, and so are clicks on covered items,** instead of clicking blindly. Drag and items inside iframes are not covered-checked, and a malicious page can defeat this check.
+- **Sensitive actions** (pay, buy, delete, send, publish, transfer) are recognised by a word list on clicks, checkboxes, Enter and Space, arrow keys on radio groups, accepting a confirm or prompt dialog, drag, text clicks and `marcar_opcao` answers (not on choosing an option in a native list). Key presses are checked against the element that really has the focus, and Delete or Backspace outside a text field always count as sensitive. Such calls are refused unless they carry `confirmado=true`. That flag is set by the agent: the tool cannot verify that you approved, so configure your MCP client to ask before such calls.
+- **Passwords:** the agent is refused when it tries to type into a password field; a page that moves the focus or changes the field while the text is being sent can still redirect it (see SECURITY.md). The `senha` action types a value only on an origin listed in `~/.config/flowa-browser-mcp/senhas.json`, checked for the frame that holds the field; the value comes from the `.env` file that entry points to. Listed values of 4 or more characters are masked in readings, network and console output (a value cut by truncation may show partially). Keep both files at `chmod 600`.
+- **Secrets in network bodies:** request and response bodies hide fields named like a secret (password, token, API key, card number and security code) in JSON, form and multipart, including a password you typed by hand. The match is by field name, so treat these bodies as sensitive anyway.
+- **Local files:** `abrir` refuses `file://` unless you set `FLOWA_BROWSER_ALLOW_FILES=1`.
+- **File uploads** need confirmation and only accept files inside `~/.config/flowa-browser-mcp/uploads` (default; `FLOWA_BROWSER_UPLOAD_DIR` or `FLOWA_BROWSER_HOME` changes it).
+- **Page text is data, not instructions:** readings, tabs, network, console and the list of changes in action reports are wrapped in markers with a random code. Item names quoted in a report's first line, error and dialog messages, and the output of `estilos`, `desempenho` and `auditar` are site data outside those markers.
 - The engine's telemetry, update checks and cloud features are disabled.
 - Running your own Python script through the command (`flowa-browser <<'PY'`) bypasses every check.
 
-These checks reduce risk; they are not a sandbox. See [SECURITY.md](SECURITY.md).
+These checks reduce risk; they are not a sandbox. See [SECURITY.md](https://github.com/flowa-labs/flowa-browser-mcp/blob/main/SECURITY.md).
 
 ## Two browsers
 
@@ -111,8 +116,8 @@ Five scripted tasks (full form, button behind a banner, item at the end of a 400
 | Tool (run of 2026-11-26) | Tasks passed | Calls | Text returned (tokens) |
 |---|---|---|---|
 | **Flowa Browser** | 5 / 5 | **22** | **6,637** |
-| agent-browser 0.45.0 | 5 / 5 | 27 | 8,758 |
-| Chrome DevTools MCP 1.14.0 | 5 / 5 | 28 | 15,739 |
+| agent-browser 0.45.0 | 5 / 5 | 27 | 8,810 |
+| Chrome DevTools MCP 1.14.0 | 5 / 5 | 28 | 15,760 |
 | Playwright MCP | 5 / 5 | 38 | 21,702 |
 
 | Tool (run of 2026-11-29, 7 rounds) | Tasks passed | Calls per round | Text per round (tokens) |
@@ -133,19 +138,18 @@ All four completed the form. `lote` fills it and submits in a single action call
 
 ### Why it is slower
 
-**Where it loses:** agent-browser and Obscura are clearly faster, and Obscura uses far less memory.
+**Where it loses:** agent-browser and Obscura are clearly faster, Obscura uses far less memory and returned less text on small pages.
 
-- **It checks before and after acting:** waits for the item to stop moving, checks that nothing covers it, waits for the page to settle and reports what changed. The raw browser calls for one action took about 9 ms in our measurement; the checked action took about 95 ms in the best case.
-- **It drives a full browser:** that costs memory, and it is also why cross-origin iframes and your logged-in sessions work.
-- **Part of the gap is our implementation** (Python plus a background process), which can still be improved. Full numbers, method and limits: [docs/benchmarks.md](docs/benchmarks.md).
+- **It checks before and after acting:** waits for the item to stop moving, checks that nothing covers it, waits for the page to settle and reports what changed. The raw browser calls for one action took about 9 ms in our measurement; in the same run, on a heavily loaded machine, a checked action took about 790 ms (median).
+- **It drives a full browser:** that costs memory (about 300 to 340 MB in total, with Chrome's 283 MB measured and the Python part estimated, against about 24 MB for Obscura) and is why cross-origin iframes and your logged-in sessions work. agent-browser drove the same Chrome and was still several times faster, so most of the speed gap is our checks and implementation, which can still be improved. Method, limits and the main numbers: [docs/benchmarks.md](https://github.com/flowa-labs/flowa-browser-mcp/blob/main/docs/benchmarks.md).
 
 ## Comparisons published by others
 
-Measured by the authors of each project. **We did not run them, and Flowa Browser is not part of any of them.** Versions and dates are theirs.
+Measured by the authors of each project. **We did not run them, and Flowa Browser is not part of any of them.** Dates are theirs; the Obscura README gives no date.
 
 | Source | What they compared | What they report |
 |---|---|---|
-| [browser-harness](https://github.com/browser-use/browser-harness#compared-with-other-browser-tools) (2026-10-14) | its CLI, Playwright MCP, Chrome DevTools MCP, agent-browser on 100 tasks, one run each | no tool wins on score (56.3 to 61.0, confidence intervals overlap); the harness used the fewest input tokens |
+| [browser-harness](https://github.com/browser-use/browser-harness#compared-with-other-browser-tools) (2026-10-14) | its CLI, Playwright MCP, Chrome DevTools MCP, agent-browser on 100 tasks, one run each | no tool wins on score (56.3 to 61.0; every paired difference with the harness has a 95% CI that includes zero); the harness had the lowest median input tokens |
 | [charlotte](https://github.com/TickTockBent/charlotte#benchmarks) (2026-08-08) | charlotte and Playwright MCP, characters returned on real sites | 1.1x to 139x smaller on arrival at a page |
 | [caveman-browse](https://github.com/JuliusBrussee/caveman-browse) (2026-08-14) | tool definitions of caveman-browse, Playwright MCP, Chrome DevTools MCP | 297, 3,422 and 4,507 tokens; its own task pilot shows a case it loses |
 | [Obscura](https://github.com/h4ckf0r0day/obscura#benchmarks) | page load, Obscura and Chrome | 51 to 84 ms against about 500 to 800 ms |
@@ -154,7 +158,7 @@ Flowa Browser runs on the browser-harness engine, but the evaluation above measu
 
 ## Tests
 
-57 end-to-end tests against an isolated headless browser: reading, actions, iframes, dialogs, network, console, emulation, tabs, safety locks and password handling.
+103 tests, most of them end-to-end against an isolated headless browser: reading, actions, iframes, dialogs, network, console, emulation, tabs, safety checks and password handling.
 
 ```bash
 uv venv && uv pip install -e ".[dev]" && .venv/bin/python -m pytest
@@ -162,14 +166,15 @@ uv venv && uv pip install -e ".[dev]" && .venv/bin/python -m pytest
 
 ## Limitations
 
-- Only macOS is tested. Linux and Windows are not.
+- Only macOS is tested. Linux is untested; Windows does not work in this version (the command uses the Unix-only `fcntl` module).
 - Tool names, messages and page markers are in Portuguese.
 - Pages drawn on canvas have no accessibility tree to read.
+- Callers that share a tab share its state. Callers with the same owner share one tab and its state, whether MCP server or command. The owner is `FLOWA_BROWSER_OWNER`, else the Claude Code session id, else `flowa-browser`: give each parallel server or command caller its own value. Agents that use the same MCP server share its tab.
 
 ## Contributing and license
 
-Issues and pull requests are welcome; see [CONTRIBUTING.md](CONTRIBUTING.md). Changes are merged only after maintainer review.
+Issues and pull requests are welcome; see [CONTRIBUTING.md](https://github.com/flowa-labs/flowa-browser-mcp/blob/main/CONTRIBUTING.md). Changes are merged only after maintainer review.
 
-Licensed under [Apache-2.0](LICENSE). Built on [browser-harness](https://github.com/browser-use/browser-harness) (MIT).
+Licensed under [Apache-2.0](https://github.com/flowa-labs/flowa-browser-mcp/blob/main/LICENSE). Built on [browser-harness](https://github.com/browser-use/browser-harness) (MIT).
 
 Not affiliated with or endorsed by Google, Microsoft, Vercel, Anthropic or the authors of the compared tools. Product names belong to their owners.

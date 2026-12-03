@@ -1,0 +1,9 @@
+<!doctype html><meta charset="utf-8"><title>Partido</title>
+<button id="b">Abrir</button><p id="p"></p>
+<script>
+const meio = "\ud800";  // metade de um caractere, como em texto cortado por tamanho
+document.getElementById("b").setAttribute("aria-label", "Abrir " + meio);
+document.getElementById("p").textContent = "texto cortado " + meio;
+console.error("erro cortado " + meio);
+</script>
+<script>console.error("quebra especial no meio\u0085fim")</script>

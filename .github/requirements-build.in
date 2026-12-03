@@ -1,0 +1,4 @@
+# Build tools used by the publish workflow. Regenerate the .txt after changing a version:
+#   uv pip compile .github/requirements-build.in --universal --python-version 3.12 --generate-hashes -o .github/requirements-build.txt
+build==1.6.1
+hatchling==1.33.0
