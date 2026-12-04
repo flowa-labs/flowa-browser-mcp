@@ -152,7 +152,7 @@ TOOLS = {
             "Ejecuta una auditoría de Google Lighthouse de una URL en el navegador dedicado: rendimiento, accesibilidad, prácticas recomendadas y SEO. "
             "Úsala para puntuaciones y una lista de problemas; usa performance para un vistazo rápido a la página ya abierta. Tarda hasta unos minutos "
             "y descarga Lighthouse con npx la primera vez (necesita Node.js). Lighthouse borra la caché del navegador dedicado y el service worker de ese sitio; "
-            "las sesiones iniciadas y los datos guardados se conservan. No disponible con el navegador de uso diario (FLOWA_BROWSER_REAL=1)."
+            "las sesiones iniciadas y los datos guardados se conservan. No disponible con el navegador de uso diario (FLOWA_BROWSER_REAL=1). En Windows, las URL con espacios, acentos o los signos & % ! ^ \" se rechazan, porque allí npx pasa por cmd.exe."
         ),
         "returns": "La puntuación de 0 a 100 de cada categoría, los tiempos principales y hasta 12 comprobaciones fallidas.",
         "params": {

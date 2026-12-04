@@ -35,13 +35,12 @@ def subir_navegador(perfil: Path) -> NavegadorIsolado:
     """Sobe um navegador headless com o perfil dado e espera o CDP responder."""
     if not ambiente.NAVEGADOR_BIN.exists():
         raise FileNotFoundError(f"Google Chrome não encontrado em {ambiente.NAVEGADOR_BIN}; defina CHROME_BIN")
-    processo = subprocess.Popen(
-        [str(ambiente.NAVEGADOR_BIN), *ambiente.opcoes_do_navegador(perfil)],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
+    diario = perfil.parent / f"{perfil.name}-navegador.log"  # Chrome's own errors, shown if it does not start
+    with open(diario, "wb") as saida:
+        processo = subprocess.Popen([str(ambiente.NAVEGADOR_BIN), *ambiente.opcoes_do_navegador(perfil)],
+                                    stdout=saida, stderr=subprocess.STDOUT)
     try:
-        porta = _esperar(processo, lambda: _ler_porta(perfil), "gravar a porta do CDP")
+        porta = _esperar(processo, lambda: _ler_porta(perfil), "gravar a porta do CDP", diario, perfil)
         url_cdp = f"http://{ambiente.HOST_DO_CDP}:{porta}"
         versao = _esperar(processo, lambda: _ler_versao(url_cdp), "responder em /json/version")
     except BaseException:
@@ -50,17 +49,25 @@ def subir_navegador(perfil: Path) -> NavegadorIsolado:
     return NavegadorIsolado(porta=porta, url_cdp=url_cdp, versao=versao["Browser"], processo=processo)
 
 
-def _esperar(processo: subprocess.Popen, tentar, o_que: str):
+def _diagnostico(diario: Path | None, perfil: Path | None) -> str:
+    if not diario:
+        return ""
+    texto = diario.read_text(encoding="utf-8", errors="replace")[-1500:] if diario.exists() else "(sem saída)"
+    arquivos = sorted(p.name for p in perfil.iterdir())[:30] if perfil and perfil.exists() else []
+    return f"\n--- saída do Chrome ---\n{texto}\n--- pasta do perfil: {arquivos}"
+
+
+def _esperar(processo: subprocess.Popen, tentar, o_que: str, diario: Path | None = None, perfil: Path | None = None):
     """Repete `tentar` até devolver algo, o navegador morrer ou o prazo acabar."""
     fim = time.monotonic() + ambiente.PRAZO_DO_NAVEGADOR_S
     while time.monotonic() < fim:
         if processo.poll() is not None:
-            raise RuntimeError(f"o navegador de teste saiu com código {processo.returncode} antes de {o_que}")
+            raise RuntimeError(f"o navegador de teste saiu com código {processo.returncode} antes de {o_que}" + _diagnostico(diario, perfil))
         valor = tentar()
         if valor is not None:
             return valor
         time.sleep(ambiente.PASSO_DE_ESPERA_S)
-    raise RuntimeError(f"o navegador de teste não conseguiu {o_que} em {ambiente.PRAZO_DO_NAVEGADOR_S} s")
+    raise RuntimeError(f"o navegador de teste não conseguiu {o_que} em {ambiente.PRAZO_DO_NAVEGADOR_S} s" + _diagnostico(diario, perfil))
 
 
 def _ler_porta(perfil: Path) -> int | None:

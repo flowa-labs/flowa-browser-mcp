@@ -13,7 +13,7 @@
   <a href="https://glama.ai/mcp/servers/flowa-labs/flowa-browser-mcp"><img src="https://glama.ai/mcp/servers/flowa-labs/flowa-browser-mcp/badges/score.svg" alt="Flowa Browser MCP on Glama"></a>
 </p>
 
-<p align="center"><a href="https://github.com/flowa-labs/flowa-browser-mcp/blob/main/README.pt-BR.md">Português</a></p>
+<p align="center"><a href="https://github.com/flowa-labs/flowa-browser-mcp/blob/main/README.pt-BR.md">Português</a> · <a href="https://github.com/flowa-labs/flowa-browser-mcp/blob/main/README.es.md">Español</a></p>
 
 If you are comparing browser tools for agents (Playwright MCP, Chrome DevTools MCP, agent-browser, Obscura), see the [measured comparison](#benchmarks) below.
 
@@ -25,30 +25,44 @@ flowchart LR
     B -->|page as numbered text| A
     B --> C{Safety checks}
     C -->|item changed or covered| X[Refuse and explain]
-    C -->|pay, delete, send| Y["Refuse until confirmado=true"]
+    C -->|pay, delete, send| Y["Refuse until confirmed=true"]
     C -->|ok| D[browser-harness<br>Chrome DevTools Protocol]
     D --> E[Google Chrome<br>dedicated profile or your own]
     E -->|only what changed| B
 ```
 
-A page reads like this (output is currently in Portuguese):
+A page reads like this:
 
 ```text
-[1] campo "Nome"
-[2] campo "E-mail"
-[3] lista "Estado"
-[4] caixa "Aceito os termos"
-[5] botão "Salvar"
+[1] field "Name"
+[2] field "Email"
+[3] list "State"
+[4] checkbox "I accept the terms"
+[5] button "Save"
 ```
+
+Messages and readings are in English by default. Set `FLOWA_BROWSER_LANG=pt` for Portuguese or `es` for Spanish; tool names, parameters and values stay in English in every language.
 
 ## Quick start
 
-Requirements: **macOS** (the only tested system), **Google Chrome**, **Python 3.12+**. Install it in an isolated environment (`uv tool` or `pipx`).
+Requirements: **macOS** or **Windows 10/11**, **Google Chrome**, **Python 3.12+**. Install it in an isolated environment (`uv tool` or `pipx`).
+
+### macOS
 
 ```bash
 uv tool install flowa-browser-mcp        # or: pipx install flowa-browser-mcp
 claude mcp add --scope user flowa-browser -- flowa-browser-mcp
 ```
+
+### Windows (PowerShell)
+
+```powershell
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"   # uv, once
+uv tool install flowa-browser-mcp
+claude mcp add --scope user flowa-browser -- flowa-browser-mcp
+```
+
+Chrome is found in Program Files or in your user folder; if it is elsewhere, set `FLOWA_BROWSER_BIN` to the full path of `chrome.exe`. If the command is not found after installing, run `uv tool update-shell` and open a new terminal (same on macOS).
 
 Any MCP client that runs a stdio server can use it:
 
@@ -59,42 +73,53 @@ Any MCP client that runs a stdio server can use it:
 Or from the shell:
 
 ```bash
-flowa-browser abrir https://example.com     # open and read
-flowa-browser agir 3 clicar                 # act on item 3
-flowa-browser ler --busca "price"           # read again, filtered
+flowa-browser open https://example.com      # open and read
+flowa-browser act 3 click                   # act on item 3
+flowa-browser read --search "price"         # read again, filtered
 flowa-browser --help
 ```
 
-## Tools
+Several steps in one call (script mode, same names as the tools):
 
-Tool names and messages are in Portuguese in this version.
+```bash
+flowa-browser <<'PY'
+page = browser.open("https://example.com", mode="items")
+print(browser.act(3, "fill", "Ana"))
+PY
+```
+
+In PowerShell, pipe the script instead: `@' ... '@ | flowa-browser`.
+
+## Tools
 
 | Tool | What it does |
 |---|---|
-| `abrir` | open a URL and return the page as text |
-| `ler` | read the page (search, modes, pagination, only changes) |
-| `agir` | act on item N: click, fill, choose, check, upload |
-| `lote` | several actions in one call (a whole form) |
-| `tecla` | press a key; with an item number, focuses that item first (the number is not a repeat count) |
-| `clicar_texto` | click a visible element by its exact text |
-| `marcar_opcao` | answer a radio or checkbox that is not in the reading |
-| `arrastar` | drag item to item |
-| `dialogo` | answer alert, confirm or prompt |
-| `abas`, `usar_aba`, `fechar_aba`, `voltar`, `recarregar`, `soltar` | tabs and history |
-| `rede`, `console` | network calls and console errors |
-| `emular`, `desempenho`, `estilos` | device and network emulation, load metrics, CSS |
-| `auditar` | Lighthouse audit (needs Node.js; dedicated browser only) |
+| `open` | open a URL and return the page as text |
+| `read` | read the page again (search, modes, pagination, only changes) |
+| `act` | act on item N: click, fill, type, clear, select, check, hover, focus, upload, password |
+| `batch` | several actions in one call (a whole form) |
+| `press_key` | press a key; with an item number, focuses that item first |
+| `click_text` | click a visible element by its exact text |
+| `choose_option` | answer a yes/no, radio or checkbox question that is not numbered in the reading |
+| `drag` | drag item to item |
+| `dialog` | answer alert, confirm or prompt |
+| `tabs`, `use_tab`, `close_tab`, `back`, `reload`, `release` | tabs and history |
+| `network`, `console` | network calls and console messages |
+| `emulate`, `performance`, `styles` | device and network emulation, load metrics, CSS |
+| `audit` | Lighthouse audit (needs Node.js; dedicated browser only) |
+
+Every tool declares a title, read-only or destructive hints, a description of each parameter and what it returns. Version 3.0 renamed the tools from Portuguese to English; see the [changelog](https://github.com/flowa-labs/flowa-browser-mcp/blob/main/CHANGELOG.md).
 
 ## Safety
 
 - **Pressing Enter in a chat box** (a textarea or editable area, even inside a form, as in web messengers) can send a message without confirmation: the word list cannot tell it apart from a new line.
 - **Changed items are refused, and so are clicks on covered items,** instead of clicking blindly. Drag and items inside iframes are not covered-checked, and a malicious page can defeat this check.
-- **Sensitive actions** (pay, buy, delete, send, publish, transfer) are recognised by a word list on clicks, checkboxes, Enter and Space, arrow keys on radio groups, accepting a confirm or prompt dialog, drag, text clicks and `marcar_opcao` answers (not on choosing an option in a native list). Key presses are checked against the element that really has the focus, and Delete or Backspace outside a text field always count as sensitive. Such calls are refused unless they carry `confirmado=true`. That flag is set by the agent: the tool cannot verify that you approved, so configure your MCP client to ask before such calls.
-- **Passwords:** the agent is refused when it tries to type into a password field; a page that moves the focus or changes the field while the text is being sent can still redirect it (see SECURITY.md). The `senha` action types a value only on an origin listed in `~/.config/flowa-browser-mcp/senhas.json`, checked for the frame that holds the field; the value comes from the `.env` file that entry points to. Listed values of 4 or more characters are masked in readings, network and console output (a value cut by truncation may show partially). Keep both files at `chmod 600`.
+- **Sensitive actions** (pay, buy, delete, send, publish, transfer) are recognised by a word list in English, Portuguese and Spanish at the same time, on clicks, checkboxes, Enter and Space, arrow keys on radio groups, accepting a confirm or prompt dialog, drag, text clicks and `choose_option` answers (not on choosing an option in a native list). Key presses are checked against the element that really has the focus, and Delete or Backspace outside a text field always count as sensitive. Such calls are refused unless they carry `confirmed=true`. That flag is set by the agent: the tool cannot verify that you approved, so configure your MCP client to ask before such calls.
+- **Passwords:** the agent is refused when it tries to type into a password field; a page that moves the focus or changes the field while the text is being sent can still redirect it (see SECURITY.md). The `password` action types a value only on an origin listed in `~/.config/flowa-browser-mcp/senhas.json`, checked for the frame that holds the field; the value comes from the `.env` file that entry points to. Listed values of 4 or more characters are masked in readings, network and console output (a value cut by truncation may show partially). Keep both files private (`chmod 600` on macOS; on Windows, inside your user folder).
 - **Secrets in network bodies:** request and response bodies hide fields named like a secret (password, token, API key, card number and security code) in JSON, form and multipart, including a password you typed by hand. The match is by field name, so treat these bodies as sensitive anyway.
-- **Local files:** `abrir` refuses `file://` unless you set `FLOWA_BROWSER_ALLOW_FILES=1`.
+- **Local files:** `open` refuses `file://` unless you set `FLOWA_BROWSER_ALLOW_FILES=1`.
 - **File uploads** need confirmation and only accept files inside `~/.config/flowa-browser-mcp/uploads` (default; `FLOWA_BROWSER_UPLOAD_DIR` or `FLOWA_BROWSER_HOME` changes it).
-- **Page text is data, not instructions:** readings, tabs, network, console and the list of changes in action reports are wrapped in markers with a random code. Item names quoted in a report's first line, error and dialog messages, and the output of `estilos`, `desempenho` and `auditar` are site data outside those markers.
+- **Page text is data, not instructions:** readings, tabs, network, console and the list of changes in action reports are wrapped in markers with a random code. Item names quoted in a report's first line, error and dialog messages, and the output of `styles`, `performance` and `audit` are site data outside those markers.
 - The engine's telemetry, update checks and cloud features are disabled.
 - Running your own Python script through the command (`flowa-browser <<'PY'`) bypasses every check.
 
@@ -135,7 +160,7 @@ Five scripted tasks (full form, button behind a banner, item at the end of a 400
 | Chrome DevTools MCP 1.14.0 | 8 | 1,456 |
 | Playwright MCP | 11 | 1,623 |
 
-All four completed the form. `lote` fills it and submits in a single action call.
+All four completed the form. `batch` fills it and submits in a single action call. These runs used version 2.0, when the tools had Portuguese names.
 
 ### Why it is slower
 
@@ -159,7 +184,7 @@ Flowa Browser runs on the browser-harness engine, but the evaluation above measu
 
 ## Tests
 
-103 tests, most of them end-to-end against an isolated headless browser: reading, actions, iframes, dialogs, network, console, emulation, tabs, safety checks and password handling.
+109 tests, most of them end-to-end against an isolated headless browser: reading, actions, iframes, dialogs, network, console, emulation, tabs, safety checks, password handling and the three message languages. They run on macOS and Windows.
 
 ```bash
 uv venv && uv pip install -e ".[dev]" && .venv/bin/python -m pytest
@@ -167,8 +192,8 @@ uv venv && uv pip install -e ".[dev]" && .venv/bin/python -m pytest
 
 ## Limitations
 
-- Only macOS is tested. Linux is untested; Windows does not work in this version (the command uses the Unix-only `fcntl` module).
-- Tool names, messages and page markers are in Portuguese.
+- Tested on macOS and Windows (automated tests on both). Linux is untested.
+- On Windows, the profile and password log are protected only by your user folder (no Unix permissions).
 - Pages drawn on canvas have no accessibility tree to read.
 - Callers that share a tab share its state. Callers with the same owner share one tab and its state, whether MCP server or command. The owner is `FLOWA_BROWSER_OWNER`, else the Claude Code session id, else `flowa-browser`: give each parallel server or command caller its own value. Agents that use the same MCP server share its tab.
 

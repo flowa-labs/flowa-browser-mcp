@@ -124,7 +124,7 @@ def test_travas_de_acao_sensivel(flowa, paginas):
     senha = flowa("act", str(s.numero_de('campo "Senha"')), "fill", "x")
     assert senha.codigo == 3 and "digitada por você" in senha.texto
     cartao = flowa("act", str(s.numero_de('campo "Cartão"')), "fill", "4111")
-    assert cartao.codigo == 3 and "confirmado=True" in cartao.texto
+    assert cartao.codigo == 3 and "confirmed=true" in cartao.texto
     pagar = str(s.numero_de('botão "Pagar agora"'))
     assert flowa("act", pagar).codigo == 3
     assert "nada" in flowa("read").texto
@@ -162,7 +162,7 @@ def test_pagina_grande_tem_paginacao_busca_e_modo(flowa, paginas):
     s = flowa("open", paginas.url("lista-longa.html"))
     cabecalho = s.cabecalho
     assert "800 itens" in cabecalho and "página 1/" in cabecalho and not cabecalho.endswith("página 1/1")
-    assert "continua: ler(pagina=2)" in s.texto
+    assert "continua: read(page=2)" in s.texto
     busca = flowa("read", "--search", "item 399")
     assert 'link "Item 399"' in busca.texto and 'link "Item 12"' not in busca.texto
     assert flowa("read", "--page", "99").codigo != 0

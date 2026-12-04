@@ -97,14 +97,19 @@ PAPEIS_QUE_NOMEIAM_O_CONTEUDO = {"LabelText"}
 
 # Ações que só rodam com confirmação explícita do dono (confirmado=True).
 # Versão da Flowa Browser (histórico em CHANGELOG.md)
-VERSAO = "2.0.0"
+VERSAO = "3.0.0"
 
 NOMES_SENSIVEIS = re.compile(
     r"\b(pagar|pagamento|comprar|finalizar( a)? compra|excluir|apagar|deletar|remover conta|"
     r"enviar|publicar|transferir|confirmar pedido|finalizar pedido|assinar|"
     r"pague|compre|envie|exclua|apague|publique|transfira|assine|"
     r"place order|confirm order|order now|"
-    r"pay|buy|purchase|checkout|delete|remove account|send|submit|publish|transfer)\b",
+    r"pay|buy|purchase|checkout|delete|remove account|send|submit|publish|transfer|"
+    # Spanish (compared without accents: "envía" is "envia"); pagar, comprar, enviar, publicar and transferir are above
+    r"pago|pagos|realizar pedido|tramitar pedido|hacer pedido|finalizar pedido|"
+    r"eliminar|borrar|suprimir|eliminar cuenta|darse de baja|dar de baja|darme de baja|firmar|"
+    r"pedir|pide|pida|suscribir|suscribirse|suscribirme|suscribete|suscribase|contratar|contrata|contrate|"
+    r"paga|compra|envia|elimina|borra|publica|transfiere|firma|elimine|borre|transfiera|firme)\b",
     re.IGNORECASE,
 )
 AUTOCOMPLETE_SENSIVEL = re.compile(r"^(cc-|one-time-code|current-password|new-password)")

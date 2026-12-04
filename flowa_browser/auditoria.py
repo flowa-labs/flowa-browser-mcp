@@ -4,6 +4,7 @@ em versão fixada, ligado à porta de depuração do navegador Flowa. Não funci
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -20,11 +21,20 @@ def _erro(mensagem: str) -> str:
     return f"{_('erro:')} {mensagem}"
 
 
+# On Windows, npx is npx.cmd and a .cmd always runs inside cmd.exe, which reads & | < > ^ % ! " and spaces as commands
+# or variables (Python escapes arguments for C programs, not for cmd). The URL comes from a page, so only these characters
+# pass there.
+URL_SEGURA_NO_WINDOWS = re.compile(r"[A-Za-z0-9\-._~:/?#@+=]+")
+
+
 def auditar(url: str, url_cdp: str, celular: bool = True) -> str:
     """Notas de 0 a 100 por categoria e as principais falhas."""
     alvo = urlsplit(url)
     if alvo.scheme not in ("http", "https") or not alvo.netloc:
         return _erro(_("informe uma URL http ou https completa."))
+    if sistema.WINDOWS and not URL_SEGURA_NO_WINDOWS.fullmatch(url):
+        return _erro(_("no Windows, audit só aceita URL sem espaço nem os sinais & % ! ^ \" | < > ( ) [ ] , ; e sem acento; "
+                       "tire os parâmetros da URL ou audite no macOS."))
     porta = urlsplit(url_cdp).port
     with tempfile.TemporaryDirectory(prefix="flowa-lh-") as pasta:
         saida = Path(pasta) / "relatorio.json"

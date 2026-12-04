@@ -124,6 +124,19 @@ def test_mcp_confere_os_argumentos():
     assert mcp._argumento_invalido("press_key", {"key": "Enter", "number": 2, "confirmed": True}) is None
 
 
+def test_auditoria_no_windows_nao_passa_simbolos_do_cmd(monkeypatch):
+    """npx is npx.cmd on Windows and cmd.exe would run what follows & or expand %VAR%: those URLs never reach it."""
+    from flowa_browser import sistema
+    monkeypatch.setattr(sistema, "WINDOWS", True)
+    chamadas = []
+    monkeypatch.setattr(auditoria.subprocess, "run", lambda *a, **k: chamadas.append(a))
+    for url in ("https://example.com/?a=1&calc.exe", "https://evil.example/?k=%GITHUB_TOKEN%", "https://x.com/a b",
+                'https://x.com/"&calc&"', "https://x.com/|whoami", "https://x.com/^x", "https://x.com/!x!"):
+        assert auditoria.auditar(url, "http://127.0.0.1:1").startswith("erro:"), url
+    assert chamadas == []
+    assert auditoria.URL_SEGURA_NO_WINDOWS.fullmatch("https://www.example.com/a/b.html?lang=pt#top")
+
+
 def test_auditoria_so_aceita_http():
     for url in ("--config-path=x.js", "file:///etc/hosts", "javascript:1"):
         assert auditoria.auditar(url, "http://127.0.0.1:1").startswith("erro:")

@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.flowa-labs/flowa-browser-mcp",
   "title": "Flowa Browser MCP",
-  "description": "Control Chrome as text: read pages as a numbered tree, without screenshots, act by number. macOS.",
-  "version": "2.0.0",
+  "description": "Control Chrome as text: read pages as a numbered tree, without screenshots, act by number.",
+  "version": "3.0.0",
   "websiteUrl": "https://flowa-labs.github.io/flowa-browser-mcp/",
   "repository": {
     "url": "https://github.com/flowa-labs/flowa-browser-mcp",
@@ -14,7 +14,9 @@
     {
       "src": "https://raw.githubusercontent.com/flowa-labs/flowa-browser-mcp/main/assets/icon.png",
       "mimeType": "image/png",
-      "sizes": ["1024x1024"]
+      "sizes": [
+        "1024x1024"
+      ]
     }
   ],
   "packages": [
@@ -22,16 +24,27 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "flowa-browser-mcp",
-      "version": "2.0.0",
+      "version": "3.0.0",
       "runtimeHint": "uvx",
-      "transport": { "type": "stdio" },
+      "transport": {
+        "type": "stdio"
+      },
       "environmentVariables": [
         {
           "name": "FLOWA_BROWSER_REAL",
           "description": "Set to 1 to use your everyday Chrome instead of the dedicated browser window and profile.",
           "isRequired": false,
           "format": "string",
-          "choices": ["0", "1"]
+          "choices": [
+            "0",
+            "1"
+          ]
+        },
+        {
+          "name": "FLOWA_BROWSER_LANG",
+          "description": "Language of messages and tool descriptions: en (default), pt or es.",
+          "isRequired": false,
+          "format": "string"
         }
       ]
     }

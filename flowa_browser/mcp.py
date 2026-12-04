@@ -112,12 +112,14 @@ def _argumento_invalido(nome: str, argumentos) -> str | None:
         esquema = parametros[chave][1]
         if _tipo_errado(valor, esquema):
             return _("tipo errado no argumento {nome}: esperado {tipo}").format(nome=chave, tipo=esquema["type"])
+        if valor is None and chave in obrigatorios:
+            return _("falta o argumento {nome}").format(nome=chave)
         if valor is not None and "enum" in esquema and valor not in esquema["enum"]:
             return _("valor inválido em {nome}: use {valores}").format(nome=chave, valores=", ".join(esquema["enum"]))
         if chave == "actions":
             passo = esquema["items"]
             for i, item in enumerate(valor, 1):
-                if not isinstance(item, dict) or "number" not in item:
+                if not isinstance(item, dict) or not isinstance(item.get("number"), int) or isinstance(item.get("number"), bool):
                     return _("passo {n} de actions: precisa de number").format(n=i)
                 for campo, dado in item.items():
                     if campo not in passo["properties"]:
@@ -141,8 +143,11 @@ def _chamar(nome, argumentos) -> tuple[str, bool]:
         with contextlib.redirect_stdout(saida):  # the engine prints notices: stdout belongs to the protocol
             api = _motor()
             if nome == "audit":
+                if os.environ.get("FLOWA_BROWSER_REAL") == "1":
+                    return cli.PREFIXO_DE_ERRO + _("audit só funciona com o navegador Flowa, não com FLOWA_BROWSER_REAL=1."), True
                 from . import auditoria
-                return api._sem_segredos(auditoria.auditar(internos["url"], os.environ["BU_CDP_URL"], internos.get("celular", True))), False
+                relato = api._sem_segredos(auditoria.auditar(internos["url"], os.environ["BU_CDP_URL"], internos.get("celular", True)))
+                return relato, relato.startswith(cli.PREFIXO_DE_ERRO.strip())
             try:
                 resultado = getattr(api, funcao)(**internos)
             except (ConnectionError, FileNotFoundError):

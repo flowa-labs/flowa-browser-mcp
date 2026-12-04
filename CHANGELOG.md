@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.0.0
+
+Breaking change: the interface is in English.
+
+- Tool names, parameters and values are in English in every language: `abrir` is `open`, `ler` is `read`, `agir` is `act`, `lote` is `batch`, `tecla` is `press_key`, `rede` is `network`, `emular` is `emulate`, `desempenho` is `performance`, `auditar` is `audit`, `estilos` is `styles`, `arrastar` is `drag`, `clicar_texto` is `click_text`, `marcar_opcao` is `choose_option`, `abas` is `tabs`, `usar_aba` is `use_tab`, `fechar_aba` is `close_tab`, `voltar` is `back`, `recarregar` is `reload`, `dialogo` is `dialog`, `soltar` is `release`. Parameters: `confirmado` is `confirmed`, `numero` is `number`, `acao` is `action`, `valor` is `value`, and so on. Actions: `clicar` is `click`, `preencher` is `fill`, `digitar` is `type`, `escolher` is `select`, `arquivo` is `upload`, `senha` is `password`.
+- The command uses the same English verbs and options (`flowa-browser open`, `act 3 click`, `--confirmed`), and script mode has `browser.open(...)`, `browser.act(...)` with the same names. The old Portuguese functions still work inside scripts.
+- Messages, readings and tool descriptions in English (default), Portuguese or Spanish, chosen with `FLOWA_BROWSER_LANG`. Only the chosen language is loaded.
+- Every tool describes when to use it instead of a similar one, its effect (what is irreversible and what `confirmed` unlocks), what it returns, and every parameter; each declares an output schema and returns structured content.
+- Sensitive action words in Spanish, checked together with English and Portuguese whatever the message language.
+- Windows 10/11 support, tested in CI: file locks, process and port lookup, starting and closing the browser, UTF-8 input and output. Installation guides for macOS and Windows in the README.
+- The MCP server negotiates protocol versions up to 2025-06-18.
+
 ## 2.0.0
 
 First public release.

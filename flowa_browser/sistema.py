@@ -22,6 +22,11 @@ _PASSO_S = 0.05
 _TENTATIVAS_DE_TROCA = 40  # Windows: about 2 s while another process still has the file open
 
 
+def _do_sistema(*partes: str) -> str:
+    """Windows program by absolute path: a file with the same name in the current folder must never run instead."""
+    return os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", *partes)
+
+
 def sem_janela() -> dict:
     """Windows: run console helpers (PowerShell, netstat, taskkill) without flashing a window."""
     return {"creationflags": subprocess.CREATE_NO_WINDOW} if WINDOWS else {}
@@ -72,7 +77,7 @@ def processos() -> list[tuple[int, str]]:
     if WINDOWS:
         comando = ("[Console]::OutputEncoding=[Text.Encoding]::UTF8; "
                    "Get-CimInstance Win32_Process | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress")
-        saida = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", comando],
+        saida = subprocess.run([_do_sistema("WindowsPowerShell", "v1.0", "powershell.exe"), "-NoProfile", "-NonInteractive", "-Command", comando],
                                capture_output=True, text=True, encoding="utf-8", errors="replace", **sem_janela()).stdout
         try:
             lista = json.loads(saida or "[]")
@@ -89,7 +94,7 @@ def processos() -> list[tuple[int, str]]:
 def portas_escutando(pid: int) -> list[int]:
     """Local TCP ports on 127.0.0.1 where the process is listening."""
     if WINDOWS:
-        saida = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, errors="replace",
+        saida = subprocess.run([_do_sistema("netstat.exe"), "-ano", "-p", "TCP"], capture_output=True, text=True, errors="replace",
                                **sem_janela()).stdout
         portas = []
         for linha in saida.splitlines():
@@ -106,7 +111,7 @@ def portas_escutando(pid: int) -> list[int]:
 
 def vivo(pid: int) -> bool:
     if WINDOWS:  # os.kill(pid, 0) would terminate the process on Windows
-        saida = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True,
+        saida = subprocess.run([_do_sistema("tasklist.exe"), "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True, text=True,
                                errors="replace", **sem_janela()).stdout
         return f'"{pid}"' in saida
     try:
@@ -130,13 +135,13 @@ def encerrar(pid: int, prazo_s: float = 5.0) -> None:
     if not WINDOWS:
         os.kill(pid, signal.SIGTERM)
         return
-    subprocess.run(["taskkill", "/PID", str(pid), "/T"], capture_output=True, **sem_janela())
+    subprocess.run([_do_sistema("taskkill.exe"), "/PID", str(pid), "/T"], capture_output=True, **sem_janela())
     fim = time.monotonic() + prazo_s
     while time.monotonic() < fim:
         if not vivo(pid):
             return
         time.sleep(0.25)
-    subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, **sem_janela())
+    subprocess.run([_do_sistema("taskkill.exe"), "/PID", str(pid), "/T", "/F"], capture_output=True, **sem_janela())
 
 
 def navegador_padrao() -> str:
@@ -160,5 +165,8 @@ def executavel(pasta: Path, nome: str) -> Path:
 
 
 def programa(nome: str) -> str:
-    """A program from the PATH, resolved (on Windows `npx` is `npx.cmd` and is not found without the extension)."""
-    return shutil.which(nome) or nome
+    """A program from the PATH only, never from the current folder (Windows looks there first); on Windows `npx` is
+    `npx.cmd` and is not found without the extension."""
+    pastas = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p and p != "." and Path(p).is_absolute()]
+    achado = shutil.which(nome, path=os.pathsep.join(pastas)) if pastas else None
+    return achado or nome

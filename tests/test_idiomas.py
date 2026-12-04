@@ -82,3 +82,21 @@ print(sorted(dir(browser))[:3])
     assert r.codigo == 0 and "+ Salvo: Script" in r.texto, r.texto + r.erro
     erro = flowa(script='browser.act(1, "clicar")')
     assert erro.codigo != 0 and "click, fill" in erro.erro, erro.erro
+
+
+def test_palavras_sensiveis_valem_nos_tres_idiomas_ao_mesmo_tempo(monkeypatch, tmp_path):
+    """The page can be in one language and the messages in another: the check never depends on FLOWA_BROWSER_LANG."""
+    import importlib
+    monkeypatch.setenv("BH_HOME", str(tmp_path))
+    monkeypatch.setenv("BH_AGENT_WORKSPACE", str(tmp_path))
+    api = importlib.import_module("flowa_browser.api")
+    sensiveis = ["Pagar agora", "Excluir conta", "Enviar", "Finalizar compra", "Assinar contrato",
+                 "Pay now", "Place order", "Delete account", "Submit", "Checkout",
+                 "Pagar ahora", "Realizar pedido", "Eliminar cuenta", "Borrar", "Envía", "Confirmar pedido", "Firmar",
+                 "Tramitar pedido", "Darse de baja", "Transfiere", "Pedir ahora", "Suscríbete", "Contratar", "Elimine",
+                 "Dar de baja", "Firme aquí"]
+    livres = ["Ver detalhes", "Next", "Siguiente", "Buscar", "Search", "Pesquisar", "Ver carrito", "Iniciar sesión", "Cancelar"]
+    for nome in sensiveis:
+        assert api._nome_sensivel(nome), nome
+    for nome in livres:
+        assert not api._nome_sensivel(nome), nome

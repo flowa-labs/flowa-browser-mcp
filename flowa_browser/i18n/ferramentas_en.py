@@ -152,7 +152,7 @@ TOOLS = {
             "Run a Google Lighthouse audit of a URL in the dedicated browser: performance, accessibility, best practices and SEO. "
             "Use it for scores and a list of problems; use performance for a quick look at the page already open. Takes up to a few minutes "
             "and downloads Lighthouse through npx the first time (needs Node.js). Lighthouse clears the dedicated browser's cache and that site's service worker; "
-            "logins and saved data are kept. Not available with the everyday browser (FLOWA_BROWSER_REAL=1)."
+            "logins and saved data are kept. Not available with the everyday browser (FLOWA_BROWSER_REAL=1). On Windows, URLs with spaces, accents or the characters & % ! ^ \" are refused, because npx runs through cmd.exe there."
         ),
         "returns": "The score from 0 to 100 of each category, the main timings and up to 12 failed checks.",
         "params": {

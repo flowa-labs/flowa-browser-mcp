@@ -100,7 +100,7 @@ def _aba() -> tuple[str, str]:
         aba = _h.current_tab()
     except RuntimeError as erro:
         if str(erro).startswith(_ABA_PERDIDA):
-            raise ErroFlowa(_("a aba do agente foi fechada ou devolvida. Abra de novo com abrir(url).")) from None
+            raise ErroFlowa(_('a aba do agente foi fechada ou devolvida. Abra de novo com open(url).')) from None
         raise
     sessao = _h._send({"meta": "session"})["session_id"]
     # A aba do agente fica em segundo plano e o navegador ignora cliques em aba oculta.
@@ -463,12 +463,11 @@ def _formatar(estado: dict, modo: str, busca: str | None, pagina: int, limite: i
         pagina=pagina, total=total)
     notas = list(estado["avisos"])
     if not estado["itens"] and estado["canvas"]:
-        notas.append(_("página desenhada em canvas: a leitura por texto não alcança o conteúdo; "
-                       "peça print_de_excecao(caminho) se precisar ver"))
+        notas.append(_('página desenhada em canvas: a leitura por texto não alcança o conteúdo; peça ao dono um print da tela se precisar ver'))
     if busca and not trecho:
         notas.append(_('nada encontrado para "{busca}"').format(busca=busca))
     if total > pagina:
-        notas.append(_('continua: ler(pagina={proxima}); para reduzir use modo="itens" ou busca=').format(proxima=pagina + 1))
+        notas.append(_('continua: read(page={proxima}); para reduzir use mode="items" ou search=').format(proxima=pagina + 1))
     return _delimitar([cabecalho, *trecho], estado["url"], notas)
 
 
@@ -482,8 +481,7 @@ def ler(busca: str | None = None, modo: str = "completo", pagina: int = 1, limit
     _coletar()
     aberto = _dialogo_aberto()
     if aberto:
-        return "! " + _("diálogo aberto na página ({tipo}): {fala}. "
-                        "Responda com dialogo(aceitar=True|False) antes de continuar.").format(
+        return "! " + _('diálogo aberto na página ({tipo}): {fala}. Responda com dialog(accept=true|false) antes de continuar.').format(
                             tipo=aberto.get("type"), fala=_fala_do_site(aberto))
     aba, sessao = _aba()
     antes = _carregar_estado(aba) if mudancas else None
@@ -496,7 +494,7 @@ def ler(busca: str | None = None, modo: str = "completo", pagina: int = 1, limit
         linhas = [f"+ {l}" for l in entraram[:teto]] + [f"- {l}" for l in sairam[:teto]]
         notas = [_("{itens} itens; os números valem para a página como está agora").format(itens=len(depois["itens"]))]
         if len(entraram) > teto or len(sairam) > teto:
-            notas.append(_("há mais mudanças do que as mostradas: use ler() para ver tudo"))
+            notas.append(_('há mais mudanças do que as mostradas: use read() para ver tudo'))
         return _delimitar(linhas, depois["url"], notas)
     return _formatar(depois, modo, busca, pagina, limite)
 
@@ -642,8 +640,7 @@ def _travas(item: dict, atributos: dict, acao: str, confirmado: bool) -> None:
     sensivel = (acao in ("clicar", "marcar", "desmarcar") and _nome_sensivel(item["nome"])) or \
                (acao in ("preencher", "digitar") and config.AUTOCOMPLETE_SENSIVEL.match(atributos.get("autocomplete", "")))
     if sensivel and confirmado is not True:
-        raise ErroFlowa(_('ação sensível em [{n}] {papel} "{nome}": só com confirmação '
-                          "explícita do dono. Depois do OK dele, repita com confirmado=True.").format(
+        raise ErroFlowa(_('ação sensível em [{n}] {papel} "{nome}": só com confirmação explícita do dono. Depois do OK dele, repita com confirmed=true.').format(
                               n=item["n"], papel=item["papel"], nome=item["nome"]))
 
 
@@ -655,8 +652,7 @@ def _arquivo_para_envio(valor: str | None, confirmado: bool) -> str:
     if not real.is_relative_to(config.PASTA_DE_ENVIO.resolve()):
         raise ErroFlowa(_("só envio arquivos da pasta {pasta}. O dono copia o arquivo para lá.").format(pasta=config.PASTA_DE_ENVIO))
     if confirmado is not True:
-        raise ErroFlowa(_("ação sensível (enviar arquivo para o site): só com confirmação explícita do dono. "
-                          "Depois do OK dele, repita com confirmado=True."))
+        raise ErroFlowa(_('ação sensível (enviar arquivo para o site): só com confirmação explícita do dono. Depois do OK dele, repita com confirmed=true.'))
     return str(real)
 
 
@@ -786,7 +782,7 @@ def _relatar(descricao: str, antes: dict, sessao: str, abas_antes: dict, erros_a
     saida = [f"ok: {descricao}"]
     aberto = _dialogo_aberto()
     if aberto:
-        saida.append("! " + _("diálogo aberto ({tipo}): {fala}. Responda com dialogo(aceitar=True|False).").format(
+        saida.append("! " + _('diálogo aberto ({tipo}): {fala}. Responda com dialog(accept=true|false).').format(
             tipo=aberto.get("type"), fala=_fala_do_site(aberto)))
         return "\n".join(saida)
     depois = _fotografar(antes["aba"], sessao)
@@ -804,7 +800,7 @@ def _relatar(descricao: str, antes: dict, sessao: str, abas_antes: dict, erros_a
     for sinal, linhas in (("+", entraram), ("-", sairam)):
         da_pagina += [f"{sinal} {l}" for l in linhas[:teto]]
         if len(linhas) > teto:
-            notas.append(_('há mais {n} linhas com "{sinal}" não mostradas: use ler() para ver tudo').format(
+            notas.append(_('há mais {n} linhas com "{sinal}" não mostradas: use read() para ver tudo').format(
                 n=len(linhas) - teto, sinal=sinal))
     if navegou:
         notas.append(_("página nova"))
@@ -812,7 +808,7 @@ def _relatar(descricao: str, antes: dict, sessao: str, abas_antes: dict, erros_a
         notas.append(_("nada mudou na leitura"))
     for aba, url in _minhas_abas().items():
         if aba not in abas_antes:
-            notas.append(_('a página abriu outra aba: {aba} (use usar_aba("{aba}") para ir até ela)').format(aba=aba[:8]))
+            notas.append(_('a página abriu outra aba: {aba} (use use_tab("{aba}") para ir até ela)').format(aba=aba[:8]))
     if erros:
         notas.append(_("{erros} erro(s) novo(s) no console: veja com console()").format(erros=erros))
     notas.append(_("{itens} itens; os números valem para a página como está agora").format(itens=len(depois["itens"])))
@@ -826,12 +822,12 @@ def _preparar_acao() -> tuple[dict, str, dict, int]:
     _pendentes.clear()  # só as chamadas que nascerem desta ação seguram a espera
     aberto = _dialogo_aberto()
     if aberto:
-        raise ErroFlowa(_("há um diálogo aberto ({tipo}): {fala}. Responda com dialogo() antes.").format(
+        raise ErroFlowa(_('há um diálogo aberto ({tipo}): {fala}. Responda com dialog() antes.').format(
             tipo=aberto.get("type"), fala=_fala_do_site(aberto)))
     aba, sessao = _aba()
     estado = _carregar_estado(aba)
     if not estado:
-        raise ErroFlowa(_("ainda não há leitura desta aba. Chame ler() primeiro."))
+        raise ErroFlowa(_('ainda não há leitura desta aba. Chame read() primeiro.'))
     loader = _cdp("Page.getFrameTree", sessao)["frameTree"]["frame"].get("loaderId")
     if loader != estado["loader"]:
         raise ErroFlowa(_("a página foi recarregada ou navegou depois da última leitura. Leia de novo."))
@@ -870,7 +866,7 @@ def _executar(estado: dict, sessao: str, numero: int, acao: str, valor: str | No
         if acao in ("marcar", "desmarcar") and _marcado(sessao, item) == (acao == "marcar"):
             return "ok: " + (_("[{n}] já estava marcado") if acao == "marcar" else _("[{n}] já estava desmarcado")).format(n=item["n"])
         if atributos.get("type", "").lower() == "file":
-            raise ErroFlowa(_('campo de arquivo não recebe clique: use agir(n, "arquivo", "/caminho/absoluto").'))
+            raise ErroFlowa(_('campo de arquivo não recebe clique: use act(n, "upload", "/caminho/absoluto").'))
         ponto = _centro(sessao, item)
         if ponto is None:
             if acao == "passar":
@@ -912,7 +908,7 @@ def _executar(estado: dict, sessao: str, numero: int, acao: str, valor: str | No
         if atributos.get("type", "").lower() != "password":
             raise ErroFlowa(_("a ação senha só vale em campo de senha."))
         if not valor:
-            raise ErroFlowa(_('informe o NOME da chave liberada (ex.: agir(n, "senha", "SITE_SENHA")), nunca o valor.'))
+            raise ErroFlowa(_('informe o NOME da chave liberada (ex.: act(n, "password", "SITE_SENHA")), nunca o valor.'))
         frame = _frame_do_item(sessao, item)
         origem = frame["securityOrigin"]
         segredo = _senha_liberada(origem, str(valor))
@@ -1029,13 +1025,11 @@ def _barrar_tecla_sensivel(sessao: str, item: dict | None, nome: str, confirmado
     s = (item and item["sessao"]) or sessao
     foco = _foco(s)
     if foco and foco.get("moldura"):
-        raise ErroFlowa(_("o foco está num quadro que não dá para conferir: informe o número de um item ou peça o OK do dono "
-                          "(confirmado=True)."))
+        raise ErroFlowa(_('o foco está num quadro que não dá para conferir: informe o número de um item ou peça o OK do dono (confirmed=true).'))
     alvo = _chamar(s, {"no": foco["no"], "sessao": None}, _NOMES_DO_ALVO, nome) if foco and foco.get("no") else {}
     if nome in ("Delete", "Backspace"):
         if not alvo.get("edita"):
-            raise ErroFlowa(_("ação sensível: {tecla} fora de um campo de texto costuma apagar o item selecionado. Só com "
-                              "confirmação explícita do dono; depois do OK dele, repita com confirmado=True.").format(tecla=nome))
+            raise ErroFlowa(_('ação sensível: {tecla} fora de um campo de texto costuma apagar o item selecionado. Só com confirmação explícita do dono; depois do OK dele, repita com confirmed=true.').format(tecla=nome))
         return
     if nome == "Space" and alvo.get("edita"):
         return  # espaço digitado num campo de texto: nada é acionado
@@ -1096,7 +1090,7 @@ def abrir(url: str, nova: bool = False, busca: str | None = None, modo: str = "c
         _cdp("Log.enable", sessao)
     aberto = _dialogo_aberto()
     if aberto:
-        return "! " + _("diálogo aberto ({tipo}): {fala}. Responda com dialogo(aceitar=True|False).").format(
+        return "! " + _('diálogo aberto ({tipo}): {fala}. Responda com dialog(accept=true|false).').format(
             tipo=aberto.get("type"), fala=_fala_do_site(aberto))
     return _formatar(_fotografar(aba, sessao), modo, busca, 1, None)
 
@@ -1142,7 +1136,7 @@ def abas() -> str:
 def _achar_aba(prefixo: str) -> str:
     candidatas = [a["targetId"] for a in _h.list_tabs() if a["targetId"].lower().startswith(prefixo.lower())]
     if len(candidatas) != 1:
-        raise ErroFlowa(_('{n} abas começam com "{prefixo}". Veja abas() e use um id sem ambiguidade.').format(
+        raise ErroFlowa(_('{n} abas começam com "{prefixo}". Veja tabs() e use um id sem ambiguidade.').format(
             n=len(candidatas), prefixo=prefixo))
     return candidatas[0]
 
@@ -1169,8 +1163,7 @@ def dialogo(aceitar: bool = True, texto_da_resposta: str | None = None, confirma
         return _("não há diálogo aberto")
     pergunta = aberto.get("type") != "alert"  # um aviso (alert) não decide nada: aceitar só o fecha
     if aceitar and pergunta and confirmado is not True and _nome_sensivel(texto.limpar(aberto.get("message"))):
-        raise ErroFlowa(_("ação sensível ao aceitar o diálogo {fala}: só com confirmação explícita do dono. "
-                          "Depois do OK dele, repita com confirmado=True.").format(fala=_fala_do_site(aberto)))
+        raise ErroFlowa(_('ação sensível ao aceitar o diálogo {fala}: só com confirmação explícita do dono. Depois do OK dele, repita com confirmed=true.').format(fala=_fala_do_site(aberto)))
     sessao = _aba()[1]
     parametros = {"accept": bool(aceitar)}
     if texto_da_resposta is not None:
@@ -1262,7 +1255,7 @@ def rede(filtro: str | None = None, todos: bool = False, corpo: str | None = Non
         tamanho = f" {round(c['bytes'])}b" if c.get("bytes") else ""
         linhas.append(f"{c['id']} {c.get('metodo')} {situacao}{tamanho} {c['url'][:200]}")
     if not linhas:
-        return _("nenhuma chamada registrada") if todos else _("nenhuma chamada registrada (só XHR e fetch; use todos=True para ver tudo)")
+        return _("nenhuma chamada registrada") if todos else _('nenhuma chamada registrada (só XHR e fetch; use all=true para ver tudo)')
     return _delimitar([texto.limpar(l) for l in linhas[-limite:]], _("rede"), list(dict.fromkeys(avisos)))
 
 
@@ -1313,7 +1306,7 @@ def emular(dispositivo: str | None = None, rede_lenta: str | None = None, cpu: f
         ligados.append(_("processador {cpu:g}× mais lento").format(cpu=cpu))
     if not ligados:
         return "ok: " + _("simulação desligada (tela, rede e processador normais)")
-    return "ok: " + _("simulando {ligados}. Use recarregar() para valer no carregamento e emular() para desligar.").format(
+    return "ok: " + _('simulando {ligados}. Use reload() para valer no carregamento e emulate() para desligar.').format(
         ligados=", ".join(ligados))
 
 
@@ -1636,8 +1629,7 @@ def _nome_sensivel(trecho: str) -> bool:
 def _barrar_acao_sensivel(onde: str, trecho: str, confirmado: bool) -> None:
     """Trava de ação sensível sem diferenciar acentos ("Submít" é "Submit")."""
     if confirmado is not True and _nome_sensivel(trecho):
-        raise ErroFlowa(_('ação sensível {onde} "{trecho}": só com confirmação explícita do dono. '
-                          "Depois do OK dele, repita com confirmado=True.").format(
+        raise ErroFlowa(_('ação sensível {onde} "{trecho}": só com confirmação explícita do dono. Depois do OK dele, repita com confirmed=true.').format(
                               onde=onde, trecho=trecho[:config.TAMANHO_MAXIMO_DO_NOME]))
 
 
@@ -1698,13 +1690,11 @@ def marcar_opcao(pergunta: str, resposta: str, confirmado: bool = False) -> str:
         raise ErroFlowa(_('nenhum texto visível com a pergunta "{pergunta}". Leia a página e copie um trecho do enunciado como está.').format(
             pergunta=pergunta))
     if situacao == "sem-controle":
-        raise ErroFlowa(_('achei o texto "{pergunta}", mas não há botão de escolha (rádio, caixa, role=radio ou role=checkbox) '
-                          "depois dele. Use o número do item com agir() ou clicar_texto().").format(pergunta=pergunta))
+        raise ErroFlowa(_('achei o texto "{pergunta}", mas não há botão de escolha (rádio, caixa, role=radio ou role=checkbox) depois dele. Use o número do item com act() ou click_text().').format(pergunta=pergunta))
     if situacao == "barrada":
         entre = (_("outro campo ({descricao}): a pergunta provavelmente é respondida por ele") if r.get("tipo") == "campo"
                  else _('outro texto ("{descricao}"): pode ser outra pergunta')).format(descricao=r["descricao"])
-        raise ErroFlowa(_('entre a pergunta "{pergunta}" e os botões de escolha há {entre}, não por esses botões. '
-                          "Use o número do item com agir() ou um trecho do enunciado que fique logo antes das opções.").format(
+        raise ErroFlowa(_('entre a pergunta "{pergunta}" e os botões de escolha há {entre}, não por esses botões. Use o número do item com act() ou um trecho do enunciado que fique logo antes das opções.').format(
                               pergunta=pergunta, entre=entre))
     if situacao == "ambigua":
         raise ErroFlowa(_('o trecho "{pergunta}" casa com {n} perguntas diferentes: use um trecho maior, que só case com uma.').format(
@@ -1714,8 +1704,7 @@ def marcar_opcao(pergunta: str, resposta: str, confirmado: bool = False) -> str:
         raise ErroFlowa(_('a pergunta "{pergunta}" não tem a opção "{resposta}". Opções achadas: {opcoes}.').format(
             pergunta=pergunta, resposta=resposta, opcoes=opcoes))
     if situacao == "resposta-repetida":
-        raise ErroFlowa(_('a opção "{resposta}" aparece {n} vezes na pergunta "{pergunta}": '
-                          "use o número do item com agir() ou clicar_texto().").format(resposta=resposta, n=r["n"], pergunta=pergunta))
+        raise ErroFlowa(_('a opção "{resposta}" aparece {n} vezes na pergunta "{pergunta}": use o número do item com act() ou click_text().').format(resposta=resposta, n=r["n"], pergunta=pergunta))
     if situacao == "sem-area":
         raise ErroFlowa(_('a opção "{resposta}" da pergunta "{pergunta}" não tem área visível na tela (nem o campo nem o rótulo). '
                           "Leia a página: ela pode estar dentro de um menu fechado.").format(resposta=resposta, pergunta=pergunta))
@@ -1730,8 +1719,7 @@ def marcar_opcao(pergunta: str, resposta: str, confirmado: bool = False) -> str:
                           "({cobre}). Feche o que está na frente.").format(
                               resposta=resposta, pergunta=pergunta, cobre=r["cobre"] or _("fora da janela")))
     if r["interativo"]:
-        raise ErroFlowa(_('o centro da opção "{resposta}" da pergunta "{pergunta}" cai sobre um elemento clicável ({interativo}) '
-                          "que não é o campo nem o rótulo. Use o número do item com agir() ou clicar_texto().").format(
+        raise ErroFlowa(_('o centro da opção "{resposta}" da pergunta "{pergunta}" cai sobre um elemento clicável ({interativo}) que não é o campo nem o rótulo. Use o número do item com act() ou click_text().').format(
                               resposta=resposta, pergunta=pergunta, interativo=r["interativo"]))
     _mouse(sessao, r["x"], r["y"])
     marcou = _opcao_marcada(sessao, pergunta, resposta)
@@ -1750,7 +1738,7 @@ def arrastar(de: int, para: int, confirmado: bool = False) -> str:
     Serve para controles que seguem o ponteiro. Arrastar e soltar nativo do HTML5 pode não responder."""
     estado, sessao, abas_antes, erros = _preparar_acao()
     if int(de) == int(para):
-        raise ErroFlowa(_("origem e destino são o mesmo item: para clicar use agir()."))
+        raise ErroFlowa(_('origem e destino são o mesmo item: para clicar use act().'))
     origem, destino = _item(estado, int(de)), _item(estado, int(para))
     for item in (origem, destino):
         _conferir_item(sessao, item)
