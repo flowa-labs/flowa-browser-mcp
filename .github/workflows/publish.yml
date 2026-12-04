@@ -3,6 +3,7 @@
 # The publisher registered on PyPI must match exactly:
 #   owner flowa-labs, repository flowa-browser-mcp, workflow publish.yml, environment pypi
 # Release tags are "v" + the version in pyproject.toml (example: v2.0.0).
+# After the upload, registry.yml lists the same version in the official MCP Registry.
 name: Publish
 
 on:
@@ -145,3 +146,14 @@ jobs:
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  # Lists the new version in the official MCP Registry once it is on PyPI.
+  registry:
+    name: MCP Registry
+    needs: publish
+    permissions:
+      contents: read
+      id-token: write # passed to the called workflow for its OIDC login
+    # "./" is resolved at the caller's commit for reusable workflows; the newer "$/"
+    # form is not yet understood by actionlint (rhysd/actionlint#711).
+    uses: ./.github/workflows/registry.yml # zizmor: ignore[self-repository]
