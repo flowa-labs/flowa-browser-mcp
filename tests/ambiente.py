@@ -10,6 +10,9 @@ import os
 import sys
 from pathlib import Path
 
+# As asserções dos testes estão em português: o idioma das mensagens nos testes é pt, salvo teste que peça outro.
+os.environ.setdefault("FLOWA_BROWSER_LANG", "pt")
+
 # --- Pastas do projeto -------------------------------------------------------
 RAIZ = Path(__file__).resolve().parent.parent
 PASTA_TESTES = RAIZ / "tests"

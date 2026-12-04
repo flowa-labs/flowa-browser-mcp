@@ -1,21 +1,8 @@
-"""Comando `flowa-browser`: a porta única da Flowa Browser.
+"""Command `flowa-browser`: the single door to Flowa Browser.
 
-Monta o ambiente travado, garante o navegador Flowa (perfil próprio da Flowa Browser) e
-roda um script no motor. O agente nunca chama o motor direto.
-
-    flowa-browser abrir <url> [--nova]            flowa-browser ler [--busca T] [--modo itens|texto|completo] [--pagina N] [--mudancas]
-    flowa-browser agir <n> <ação> [valor] [--confirmado]    flowa-browser tecla <nome> [n]
-    flowa-browser rede [--filtro T] [--todos] [--historico] [--corpo ID] [--envio ID]   flowa-browser console [--todos]
-    flowa-browser estilos <n>                     flowa-browser arrastar <de> <para>
-    flowa-browser clicar-texto "<texto>" [--confirmado]   (controle sem número: lista ou aviso feito de div)
-    flowa-browser marcar-opcao "<pergunta>" "<resposta>" [--confirmado]   (Sim/Não, rádio ou caixa que não aparece na leitura)
-    flowa-browser desempenho                      flowa-browser auditar <url> [--computador]   (Lighthouse, só no navegador Flowa)
-    flowa-browser emular [--dispositivo celular|tablet] [--rede 3g-lento|3g|4g|offline] [--cpu N]   (sem opções: desliga)
-    flowa-browser abas | aba <id> | fechar [id] | voltar | recarregar | soltar
-    flowa-browser dialogo aceitar|recusar [texto] flowa-browser print <caminho>
-    flowa-browser navegador [fechar]              flowa-browser <<'PY' ... PY   (script com várias ações)
-
-Opção global: --real  usa o navegador do dia a dia (pede "Permitir" no navegador) em vez do navegador Flowa.
+Builds the locked environment, makes sure the dedicated Flowa browser is open and runs a script in the engine. The agent
+never calls the engine directly. Verbs, options and values are in English (same names as the MCP tools); messages follow
+FLOWA_BROWSER_LANG. `flowa-browser --help` prints the usage.
 """
 from __future__ import annotations
 
@@ -27,7 +14,8 @@ import sys
 import time
 import urllib.request
 
-from . import config, sistema, texto
+from . import config, interface, sistema, texto
+from .idioma import _
 
 PRELUDIO = (
     "import sys as _sys\n"
@@ -35,11 +23,31 @@ PRELUDIO = (
     "from flowa_browser.api import *\n"
     "from flowa_browser.api import ErroFlowa as _ErroFlowa\n"
     "from flowa_browser.api import _sem_segredos as _ss\n"
+    "from flowa_browser.roteiro import browser\n"
     "from flowa_browser.texto import SaidaLimpa as _SaidaLimpa\n"
     "_sys.stdout, _sys.stderr = _SaidaLimpa(_sys.stdout), _SaidaLimpa(_sys.stderr)\n"
 )
-RODAPE_DE_VERBO = ("except _ErroFlowa as _e:\n    print(_ss(f'erro: {_e}'))\n    _sys.exit(3)\n"
-                   "except TimeoutError as _e:\n    print(_ss(" + repr(f"erro: {config.PRAZO_ESTOURADO} (") + " + str(_e) + ')'))\n    _sys.exit(3)\n")
+AJUDA = _("""Comando flowa-browser: usa o navegador lendo a página como texto com itens numerados.
+
+  flowa-browser open <url> [--new-tab] [--search T] [--mode full|items|text]
+  flowa-browser read [--search T] [--mode full|items|text] [--page N] [--changes]
+  flowa-browser act <n> [click|fill|type|clear|select|check|uncheck|hover|focus|upload|password] [valor] [--confirmed]
+  flowa-browser press-key <tecla> [n] [--confirmed]
+  flowa-browser network [--filter T] [--all] [--history] [--body ID] [--request-body ID]
+  flowa-browser console [--all]     flowa-browser performance     flowa-browser audit <url> [--desktop]
+  flowa-browser emulate [--device phone|tablet] [--network slow-3g|3g|4g|offline] [--cpu N]   (sem opções: desliga)
+  flowa-browser styles <n> [propriedade ...]     flowa-browser drag <de> <para> [--confirmed]
+  flowa-browser click-text "<texto>" [--confirmed]     flowa-browser choose-option "<pergunta>" "<resposta>" [--confirmed]
+  flowa-browser tabs | use-tab <id> | close-tab [id] | back | reload | release
+  flowa-browser dialog accept|dismiss [texto] [--confirmed]     flowa-browser screenshot <caminho.png>
+  flowa-browser browser [close]     flowa-browser <<'PY' ... PY   (script: browser.open(...), browser.act(...))
+
+Ação sensível (pagar, excluir, enviar...) só com --confirmed, depois do ok do dono.
+Opção geral: --real usa o navegador do dia a dia em vez do navegador Flowa.
+Idioma das mensagens: FLOWA_BROWSER_LANG=en (padrão), pt ou es.""")
+PREFIXO_DE_ERRO = _("erro:") + " "  # começo de toda falha que o comando imprime, no idioma escolhido
+RODAPE_DE_VERBO = ("except _ErroFlowa as _e:\n    print(_ss(" + repr(PREFIXO_DE_ERRO) + " + str(_e)))\n    _sys.exit(3)\n"
+                   "except TimeoutError as _e:\n    print(_ss(" + repr(f"{PREFIXO_DE_ERRO}{config.PRAZO_ESTOURADO} (") + " + str(_e) + ')'))\n    _sys.exit(3)\n")
 
 
 
@@ -75,22 +83,27 @@ def _navegador_do_perfil() -> int | None:
 def _porta_aberta_pelo_processo() -> int | None:
     """Sem o arquivo da porta (navegador aberto com porta fixa não o grava): vale a porta em que o PRÓPRIO processo
     do nosso perfil está escutando. Outro programa ocupando uma porta não passa por aqui."""
-    pid = _pid_do_perfil()
-    if not pid:
-        return None
-    for porta in sistema.portas_escutando(pid):
-        try:
-            with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/version", timeout=1) as r:
-                if r.status == 200:
-                    return porta
-        except OSError:
-            continue
+    for pid in _pids_do_perfil():  # Windows: a launcher (cmd.exe) can carry the same arguments and listen on nothing
+        for porta in sistema.portas_escutando(pid):
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/version", timeout=1) as r:
+                    if r.status == 200:
+                        return porta
+            except OSError:
+                continue
     return None
 
 
-def _pid_do_perfil() -> int | None:
+def _pids_do_perfil() -> list[int]:
+    """Main processes started with our profile (child processes carry --type=)."""
     marca = f"--user-data-dir={config.PERFIL_DO_NAVEGADOR}"
-    return next((pid for pid, comando in sistema.processos() if marca in comando and "--type=" not in comando), None)
+    return [pid for pid, comando in sistema.processos() if marca in comando and "--type=" not in comando]
+
+
+def _pid_do_perfil() -> int | None:
+    """The browser of our profile: the candidate that listens on a port, otherwise the first one."""
+    candidatos = _pids_do_perfil()
+    return next((pid for pid in candidatos if sistema.portas_escutando(pid)), candidatos[0] if candidatos else None)
 
 
 def garantir_navegador_dedicado() -> str:
@@ -121,18 +134,19 @@ def _abrir_ou_adotar() -> str:
         if aberta:
             return _registrar(aberta, processo.pid)
         time.sleep(0.25)
-    raise SystemExit(f"erro: o navegador Flowa não respondeu em {config.PRAZO_DO_NAVEGADOR_S:.0f} s ({config.NAVEGADOR})")
+    raise SystemExit(PREFIXO_DE_ERRO + _("o navegador Flowa não respondeu em {prazo:.0f} s ({navegador})").format(
+        prazo=config.PRAZO_DO_NAVEGADOR_S, navegador=config.NAVEGADOR))
 
 
 def fechar_navegador_dedicado() -> str:
     """Fecha só o navegador que a Flowa Browser abriu, conferindo que o processo é mesmo o do perfil dela."""
     if not _navegador_do_perfil():
-        return "o navegador Flowa não está aberto"
+        return _("o navegador Flowa não está aberto")
     pid = _pid_do_perfil()
     if not pid:
-        return "não achei o processo do navegador Flowa: nada foi fechado"
+        return _("não achei o processo do navegador Flowa: nada foi fechado")
     sistema.encerrar(pid)
-    return "ok: navegador Flowa fechado"
+    return "ok: " + _("navegador Flowa fechado")
 
 
 def dono() -> str:
@@ -149,7 +163,8 @@ def ambiente(real: bool) -> dict:
     nome = "real" if real else config.NOME_DO_DAEMON
     caminho = config.PASTA_DE_EXECUCAO / f"bu-{nome}.sock"
     if not sistema.WINDOWS and len(str(caminho).encode()) > config.LIMITE_DO_SOCKET_EM_BYTES:  # Windows uses a TCP port
-        raise SystemExit(f"erro: a pasta de execução é longa demais para o socket do motor ({caminho}). Defina FLOWA_BROWSER_HOME mais curta.")
+        raise SystemExit(PREFIXO_DE_ERRO + _("a pasta de execução é longa demais para o socket do motor ({caminho}). "
+                                             "Defina FLOWA_BROWSER_HOME mais curta.").format(caminho=caminho))
     for pasta in (config.PASTA_DO_MOTOR, config.PASTA_DE_EXECUCAO, config.PASTA_DO_MOTOR / "workspace"):
         pasta.mkdir(parents=True, exist_ok=True, mode=0o700)
     env.update({
@@ -170,103 +185,119 @@ def _chamada(funcao: str, *args, **kwargs) -> str:
     return f"try:\n    print(_ss(str({funcao}({', '.join(partes)}))))\n{RODAPE_DE_VERBO}"
 
 
+def _verbo(ferramenta: str, **argumentos) -> str:
+    """Script for one tool call: English arguments go through the interface table, like in the MCP server."""
+    funcao, internos = interface.para_dentro(ferramenta, {k: v for k, v in argumentos.items() if v is not None})
+    return _chamada(funcao, **internos)
+
+
 def script_do_verbo(argv: list[str]) -> str:
     p = argparse.ArgumentParser(prog="flowa-browser", add_help=False)
     sub = p.add_subparsers(dest="verbo", required=True)
-    a = sub.add_parser("abrir"); a.add_argument("url"); a.add_argument("--nova", action="store_true")
-    a.add_argument("--busca"); a.add_argument("--modo", default="completo")
-    l = sub.add_parser("ler"); l.add_argument("--busca"); l.add_argument("--modo", default="completo")
-    l.add_argument("--pagina", type=int, default=1); l.add_argument("--limite", type=int); l.add_argument("--mudancas", action="store_true")
-    g = sub.add_parser("agir"); g.add_argument("numero", type=int); g.add_argument("acao", nargs="?", default="clicar")
-    g.add_argument("valor", nargs="?"); g.add_argument("--confirmado", action="store_true")
-    t = sub.add_parser("tecla"); t.add_argument("nome"); t.add_argument("numero", nargs="?", type=int); t.add_argument("--confirmado", action="store_true")
-    r = sub.add_parser("rede"); r.add_argument("--filtro"); r.add_argument("--todos", action="store_true"); r.add_argument("--corpo"); r.add_argument("--envio"); r.add_argument("--historico", action="store_true")
-    e = sub.add_parser("emular"); e.add_argument("--dispositivo"); e.add_argument("--rede"); e.add_argument("--cpu", type=float)
-    c = sub.add_parser("console"); c.add_argument("--todos", action="store_true")
-    sub.add_parser("abas")
-    b = sub.add_parser("aba"); b.add_argument("id")
-    f = sub.add_parser("fechar"); f.add_argument("id", nargs="?")
-    es = sub.add_parser("estilos"); es.add_argument("numero", type=int)
-    ar = sub.add_parser("arrastar"); ar.add_argument("de", type=int); ar.add_argument("para", type=int); ar.add_argument("--confirmado", action="store_true")
-    ct = sub.add_parser("clicar-texto"); ct.add_argument("texto"); ct.add_argument("--confirmado", action="store_true")
-    mo = sub.add_parser("marcar-opcao"); mo.add_argument("pergunta"); mo.add_argument("resposta"); mo.add_argument("--confirmado", action="store_true")
-    for nome in ("voltar", "recarregar", "soltar", "desempenho"):
+    modos, acoes = list(interface.MODOS), list(interface.ACOES)
+    o = sub.add_parser("open"); o.add_argument("url"); o.add_argument("--new-tab", action="store_true")
+    o.add_argument("--search"); o.add_argument("--mode", choices=modos)
+    r = sub.add_parser("read"); r.add_argument("--search"); r.add_argument("--mode", choices=modos)
+    r.add_argument("--page", type=int); r.add_argument("--limit", type=int); r.add_argument("--changes", action="store_true")
+    a = sub.add_parser("act"); a.add_argument("number", type=int); a.add_argument("action", nargs="?", choices=acoes)
+    a.add_argument("value", nargs="?"); a.add_argument("--confirmed", action="store_true")
+    k = sub.add_parser("press-key"); k.add_argument("key", choices=interface.TECLAS); k.add_argument("number", nargs="?", type=int)
+    k.add_argument("--confirmed", action="store_true")
+    n = sub.add_parser("network"); n.add_argument("--filter"); n.add_argument("--all", action="store_true")
+    n.add_argument("--body"); n.add_argument("--request-body"); n.add_argument("--history", action="store_true")
+    e = sub.add_parser("emulate"); e.add_argument("--device", choices=list(interface.DISPOSITIVOS))
+    e.add_argument("--network", choices=list(interface.REDES)); e.add_argument("--cpu", type=float)
+    c = sub.add_parser("console"); c.add_argument("--all", action="store_true")
+    st = sub.add_parser("styles"); st.add_argument("number", type=int); st.add_argument("properties", nargs="*")
+    d = sub.add_parser("drag"); d.add_argument("from_", metavar="from", type=int); d.add_argument("to", type=int)
+    d.add_argument("--confirmed", action="store_true")
+    ct = sub.add_parser("click-text"); ct.add_argument("text"); ct.add_argument("--confirmed", action="store_true")
+    co = sub.add_parser("choose-option"); co.add_argument("question"); co.add_argument("answer"); co.add_argument("--confirmed", action="store_true")
+    u = sub.add_parser("use-tab"); u.add_argument("tab")
+    f = sub.add_parser("close-tab"); f.add_argument("tab", nargs="?")
+    for nome in ("tabs", "back", "reload", "release", "performance"):
         sub.add_parser(nome)
-    d = sub.add_parser("dialogo"); d.add_argument("resposta", choices=("aceitar", "recusar")); d.add_argument("texto", nargs="?"); d.add_argument("--confirmado", action="store_true")
-    i = sub.add_parser("print"); i.add_argument("caminho")
-    n = p.parse_args(argv)
-    v = n.verbo
-    if v == "abrir":
-        return _chamada("abrir", n.url, nova=n.nova, busca=n.busca, modo=n.modo)
-    if v == "ler":
-        return _chamada("ler", busca=n.busca, modo=n.modo, pagina=n.pagina, limite=n.limite, mudancas=n.mudancas)
-    if v == "agir":
-        return _chamada("agir", n.numero, n.acao, n.valor, confirmado=n.confirmado)
-    if v == "tecla":
-        return _chamada("tecla", n.nome, n.numero, confirmado=n.confirmado)
-    if v == "rede":
-        return _chamada("rede", filtro=n.filtro, todos=n.todos, corpo=n.corpo, envio=n.envio, historico=n.historico)
-    if v == "estilos":
-        return _chamada("estilos", n.numero)
-    if v == "arrastar":
-        return _chamada("arrastar", n.de, n.para, confirmado=n.confirmado)
-    if v == "clicar-texto":
-        return _chamada("clicar_texto", n.texto, confirmado=n.confirmado)
-    if v == "marcar-opcao":
-        return _chamada("marcar_opcao", n.pergunta, n.resposta, confirmado=n.confirmado)
-    if v == "emular":
-        return _chamada("emular", dispositivo=n.dispositivo, rede_lenta=n.rede, cpu=n.cpu)
+    dl = sub.add_parser("dialog"); dl.add_argument("answer", choices=("accept", "dismiss")); dl.add_argument("prompt_text", nargs="?")
+    dl.add_argument("--confirmed", action="store_true")
+    sc = sub.add_parser("screenshot"); sc.add_argument("path")
+    x = p.parse_args(argv)
+    v = x.verbo
+    sim = lambda valor: True if valor else None  # flags off are left out, so the internal defaults apply
+    if v == "open":
+        return _verbo("open", url=x.url, new_tab=sim(x.new_tab), search=x.search, mode=x.mode)
+    if v == "read":
+        funcao, internos = interface.para_dentro("read", {k: w for k, w in
+                                                         {"search": x.search, "mode": x.mode, "page": x.page, "changes": sim(x.changes)}.items() if w is not None})
+        return _chamada(funcao, **internos, **({"limite": x.limit} if x.limit else {}))
+    if v == "act":
+        return _verbo("act", number=x.number, action=x.action, value=x.value, confirmed=sim(x.confirmed))
+    if v == "press-key":
+        return _verbo("press_key", key=x.key, number=x.number, confirmed=sim(x.confirmed))
+    if v == "network":
+        return _verbo("network", filter=x.filter, all=sim(x.all), body=x.body, request_body=x.request_body, history=sim(x.history))
+    if v == "emulate":
+        return _verbo("emulate", device=x.device, network=x.network, cpu=x.cpu)
     if v == "console":
-        return _chamada("console", todos=n.todos)
-    if v == "aba":
-        return _chamada("usar_aba", n.id)
-    if v == "fechar":
-        return _chamada("fechar_aba", n.id)
-    if v == "dialogo":
-        return _chamada("dialogo", n.resposta == "aceitar", n.texto, confirmado=n.confirmado)
-    if v == "print":
-        return _chamada("print_de_excecao", n.caminho)
-    return _chamada(v)
+        return _verbo("console", all=sim(x.all))
+    if v == "styles":
+        return _verbo("styles", number=x.number, properties=x.properties or None)
+    if v == "drag":
+        return _verbo("drag", **{"from": x.from_, "to": x.to, "confirmed": sim(x.confirmed)})
+    if v == "click-text":
+        return _verbo("click_text", text=x.text, confirmed=sim(x.confirmed))
+    if v == "choose-option":
+        return _verbo("choose_option", question=x.question, answer=x.answer, confirmed=sim(x.confirmed))
+    if v == "use-tab":
+        return _verbo("use_tab", tab=x.tab)
+    if v == "close-tab":
+        return _verbo("close_tab", tab=x.tab)
+    if v == "dialog":
+        return _verbo("dialog", accept=x.answer == "accept", prompt_text=x.prompt_text, confirmed=sim(x.confirmed))
+    if v == "screenshot":
+        return _chamada("print_de_excecao", x.path)
+    return _verbo(v)
 
 
 def main(argv: list[str] | None = None) -> int:
-    for fluxo in (sys.stdout, sys.stderr):  # same encoding as the engine (UTF-8), also when Windows pipes the output
+    for fluxo in (sys.stdin, sys.stdout, sys.stderr):  # UTF-8 like the engine, also when Windows pipes a script in or out
         if hasattr(fluxo, "reconfigure"):
             fluxo.reconfigure(encoding="utf-8", errors="replace")
     argv = list(sys.argv[1:] if argv is None else argv)
     real = "--real" in argv
     argv = [a for a in argv if a != "--real"]
-    if argv and argv[0] in ("-h", "--help", "ajuda"):
-        print(__doc__)
+    if argv and argv[0] in ("-h", "--help", "help"):
+        print(AJUDA)
         return 0
-    if argv and argv[0] == "auditar":
+    if argv and argv[0] == "audit":
         if real or len(argv) < 2:
-            print("uso: flowa-browser auditar <url> [--computador]   (só no navegador Flowa)")
+            print(_("uso: flowa-browser audit <url> [--desktop]   (só no navegador Flowa)"))
             return 2
         from . import auditoria
-        resultado = auditoria.auditar(argv[1], os.environ.get("FLOWA_BROWSER_CDP_URL") or garantir_navegador_dedicado(), celular="--computador" not in argv)
+        resultado = auditoria.auditar(argv[1], os.environ.get("FLOWA_BROWSER_CDP_URL") or garantir_navegador_dedicado(), celular="--desktop" not in argv)
         print(texto.sem_controles(resultado))
-        return 1 if resultado.startswith("erro:") else 0
-    if argv and argv[0] == "navegador":
-        if argv[1:] == ["fechar"]:
+        return 1 if resultado.startswith(_("erro:")) else 0
+    if argv and argv[0] == "browser":
+        if argv[1:] == ["close"]:
             print(fechar_navegador_dedicado())
         else:
-            print(f"navegador Flowa em {garantir_navegador_dedicado()} (perfil {config.PERFIL_DO_NAVEGADOR})")
+            print(_("navegador Flowa em {endereco} (perfil {perfil})").format(endereco=garantir_navegador_dedicado(),
+                                                                          perfil=config.PERFIL_DO_NAVEGADOR))
         return 0
     if argv:
         corpo = script_do_verbo(argv)
     elif not sys.stdin.isatty():
         corpo = sys.stdin.read()
     else:
-        print(__doc__)
+        print(AJUDA)
         return 2
     try:
         processo = subprocess.run([str(config.MOTOR)], input=PRELUDIO + corpo, text=True, encoding="utf-8",
                                   env=ambiente(real), timeout=config.PRAZO_DA_CHAMADA_S)
     except subprocess.TimeoutExpired:
-        dica = (' Se o Google Chrome está mostrando "Permitir depuração remota?", clique em Permitir e repita.' if real else "")
-        print(f"erro: a chamada passou de {config.PRAZO_DA_CHAMADA_S:.0f} s e foi interrompida.{dica} "
-              "A ação pode ter sido executada: leia a página antes de repetir.", file=sys.stderr)
+        dica = (_(' Se o Google Chrome está mostrando "Permitir depuração remota?", clique em Permitir e repita.') if real else "")
+        print(PREFIXO_DE_ERRO + _("a chamada passou de {prazo:.0f} s e foi interrompida.{dica} "
+                                  "A ação pode ter sido executada: leia a página antes de repetir.").format(
+                                      prazo=config.PRAZO_DA_CHAMADA_S, dica=dica), file=sys.stderr)
         return 124
     return processo.returncode
 

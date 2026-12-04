@@ -12,18 +12,20 @@ import time
 import pytest
 
 import ambiente  # (põe o projeto no caminho de importação)
-from flowa_browser import config, mcp
+from flowa_browser import config, interface, mcp
 from flowa_browser import sistema
 
-SO_LEITURA = {"ler", "console", "desempenho", "estilos"}
+SO_LEITURA = {"read", "console", "performance", "styles"}
 
 
 def test_toda_ferramenta_tem_titulo_e_marcacao():
     lista = mcp._lista_de_ferramentas()
-    assert [f["name"] for f in lista] == list(mcp.FERRAMENTAS)
-    assert set(mcp.MARCAS) == set(mcp.FERRAMENTAS)
+    assert [f["name"] for f in lista] == list(interface.FERRAMENTAS)
     for f in lista:
         assert f["title"] == f["annotations"]["title"] != ""
+        assert f["description"] and f["outputSchema"]["properties"]["text"]["description"]
+        sem_descricao = [p for p, e in f["inputSchema"]["properties"].items() if not e.get("description")]
+        assert not sem_descricao, (f["name"], sem_descricao)
         assert not (f["annotations"]["readOnlyHint"] and f["annotations"]["destructiveHint"])
 
 
@@ -34,7 +36,7 @@ def test_so_quem_nao_mexe_em_nada_e_so_leitura():
 
 def test_quem_pede_confirmacao_e_marcada_como_destrutiva():
     for f in mcp._lista_de_ferramentas():
-        if "confirmado" in f["inputSchema"]["properties"]:
+        if "confirmed" in f["inputSchema"]["properties"]:
             assert f["annotations"]["destructiveHint"], f["name"]
 
 
@@ -123,7 +125,7 @@ def test_falha_ao_abrir_o_navegador_vira_resposta_e_nao_queda(monkeypatch):
         raise SystemExit("erro: o navegador não respondeu em 20 s")
     monkeypatch.setattr(mcp, "_motor", sem_navegador)
     monkeypatch.setattr(mcp, "_api", None)
-    assert mcp._chamar("ler", {}) == ("erro: o navegador não respondeu em 20 s", True)
+    assert mcp._chamar("read", {}) == ("erro: o navegador não respondeu em 20 s", True)
 
 
 def test_caractere_sem_desenho_entre_duas_palavras_nao_as_junta(monkeypatch, tmp_path):

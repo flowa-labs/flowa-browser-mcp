@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 from . import sistema
+from .idioma import _
 
 RAIZ_DO_PROJETO = Path(__file__).resolve().parent.parent
 
@@ -76,7 +77,7 @@ ROLAR_ATE_O_ITEM = "function(){this.scrollIntoView({block:'center',inline:'cente
 CHARS_POR_TK = 3.5
 LIMITE_DE_TK_POR_PAGINA = int(os.environ.get("FLOWA_BROWSER_TK_LIMIT", "6000"))
 TAMANHO_MAXIMO_DO_NOME = 120
-PRAZO_ESTOURADO = "o navegador demorou a responder (o computador pode estar carregado). Leia a página antes de repetir: a ação pode ter sido feita."
+PRAZO_ESTOURADO = _("o navegador demorou a responder (o computador pode estar carregado). Leia a página antes de repetir: a ação pode ter sido feita.")
 NIVEIS_DE_QUADRO = 5  # quadros aninhados percorridos para achar quem está com o foco
 TAMANHO_MAXIMO_DO_VALOR = 80
 LINHAS_DE_CONTEXTO_DA_BUSCA = 1
@@ -86,11 +87,11 @@ MAXIMO_DE_LINHAS_NO_RELATO = 60  # linhas que entraram ou saíram mostradas depo
 MARCADOR_DO_TITULO = re.compile(r"^\U0001F434\S* ")
 
 PAPEIS_INTERATIVOS = {
-    "button": "botão", "link": "link", "textbox": "campo", "searchbox": "busca",
-    "combobox": "lista", "checkbox": "caixa", "radio": "opção", "switch": "chave",
-    "slider": "controle", "spinbutton": "número", "tab": "aba", "menuitem": "menu",
-    "menuitemcheckbox": "menu", "menuitemradio": "menu", "option": "item",
-    "listbox": "lista", "treeitem": "item",
+    "button": _("botão"), "link": _("link"), "textbox": _("campo"), "searchbox": _("busca"),
+    "combobox": _("lista"), "checkbox": _("caixa"), "radio": _("opção"), "switch": _("chave"),
+    "slider": _("controle"), "spinbutton": _("número"), "tab": _("aba"), "menuitem": _("menu"),
+    "menuitemcheckbox": _("menu"), "menuitemradio": _("menu"), "option": _("item"),
+    "listbox": _("lista"), "treeitem": _("item"),
 }
 PAPEIS_QUE_NOMEIAM_O_CONTEUDO = {"LabelText"}
 

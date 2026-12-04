@@ -10,15 +10,21 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import config, sistema
+from .idioma import _
 
-NOMES = {"performance": "desempenho", "accessibility": "acessibilidade", "best-practices": "boas práticas", "seo": "SEO"}
+NOMES = {"performance": _("desempenho"), "accessibility": _("acessibilidade"), "best-practices": _("boas práticas"), "seo": "SEO"}
+
+
+def _erro(mensagem: str) -> str:
+    """Mensagem de falha com o prefixo que o comando confere (`erro:` no idioma escolhido)."""
+    return f"{_('erro:')} {mensagem}"
 
 
 def auditar(url: str, url_cdp: str, celular: bool = True) -> str:
     """Notas de 0 a 100 por categoria e as principais falhas."""
     alvo = urlsplit(url)
     if alvo.scheme not in ("http", "https") or not alvo.netloc:
-        return "erro: informe uma URL http ou https completa."
+        return _erro(_("informe uma URL http ou https completa."))
     porta = urlsplit(url_cdp).port
     with tempfile.TemporaryDirectory(prefix="flowa-lh-") as pasta:
         saida = Path(pasta) / "relatorio.json"
@@ -29,18 +35,19 @@ def auditar(url: str, url_cdp: str, celular: bool = True) -> str:
         try:
             p = subprocess.run(comando, cwd=pasta, capture_output=True, text=True, timeout=config.PRAZO_DO_LIGHTHOUSE_S)
         except subprocess.TimeoutExpired:
-            return f"erro: a auditoria passou de {config.PRAZO_DO_LIGHTHOUSE_S} s."
+            return _erro(_("a auditoria passou de {prazo} s.").format(prazo=config.PRAZO_DO_LIGHTHOUSE_S))
         if not saida.exists():
-            return f"erro: o Lighthouse não gerou relatório. {p.stderr.strip()[-300:]}"
+            return _erro(_("o Lighthouse não gerou relatório. {detalhe}").format(detalhe=p.stderr.strip()[-300:]))
         relatorio = json.loads(saida.read_text(encoding="utf-8"))
-    linhas = [f"Auditoria Lighthouse {relatorio.get('lighthouseVersion')} | {relatorio.get('finalDisplayedUrl', url)} | "
-              f"{'celular' if celular else 'computador'}"]
+    linhas = [_("Auditoria Lighthouse {versao} | {url} | {aparelho}").format(
+        versao=relatorio.get("lighthouseVersion"), url=relatorio.get("finalDisplayedUrl", url),
+        aparelho=_("celular") if celular else _("computador"))]
     for chave, categoria in relatorio["categories"].items():
         nota = categoria.get("score")
-        linhas.append(f"{NOMES.get(chave, chave)}: {'sem nota' if nota is None else round(nota * 100)}")
-    medidas = {"first-contentful-paint": "primeira pintura", "largest-contentful-paint": "maior pintura",
-               "total-blocking-time": "tempo bloqueado", "cumulative-layout-shift": "deslocamento de layout",
-               "speed-index": "índice de velocidade"}
+        linhas.append(f"{NOMES.get(chave, chave)}: {_('sem nota') if nota is None else round(nota * 100)}")
+    medidas = {"first-contentful-paint": _("primeira pintura"), "largest-contentful-paint": _("maior pintura"),
+               "total-blocking-time": _("tempo bloqueado"), "cumulative-layout-shift": _("deslocamento de layout"),
+               "speed-index": _("índice de velocidade")}
     for chave, nome in medidas.items():
         valor = (relatorio["audits"].get(chave) or {}).get("displayValue")
         if valor:
@@ -52,7 +59,7 @@ def auditar(url: str, url_cdp: str, celular: bool = True) -> str:
             if a.get("score") is not None and a["score"] < 0.9 and a.get("scoreDisplayMode") in ("binary", "numeric", "metricSavings") and ref.get("weight", 0) >= 0:
                 falhas.append((a["score"], a.get("title", ref["id"]), a.get("displayValue", "")))
     vistos = set()
-    linhas.append("principais falhas:")
+    linhas.append(_("principais falhas:"))
     for nota, titulo, valor in sorted(falhas):
         if titulo in vistos:
             continue

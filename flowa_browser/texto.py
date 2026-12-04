@@ -10,9 +10,12 @@ import unicodedata
 from dataclasses import dataclass, field
 
 from . import config
+from .idioma import _
 
 _SO_PONTUACAO = re.compile(r"^[\W_]+$", re.UNICODE)
 _NUMERO_DO_ITEM = re.compile(r"\[\d+\] ")
+# Nome que a Flowa Browser dá a item sem nome: "(sem nome)" ou "(sem nome → fim-da-url)". A ação confere por este começo.
+SEM_NOME = _("sem nome")
 
 
 @dataclass
@@ -85,8 +88,8 @@ def _nome_de_reserva(no: dict) -> str:
     url = limpar(_prop(no, "url"))
     if url:
         fim = url.rstrip("/").rsplit("/", 1)[-1].split("?")[0]
-        return f"(sem nome → {fim[:60] or url[:60]})"
-    return "(sem nome)"
+        return f"({SEM_NOME} → {fim[:60] or url[:60]})"
+    return f"({SEM_NOME})"
 
 
 def converter(nos: list[dict], sessao: str | None, leitura: Leitura | None = None) -> Leitura:
@@ -108,23 +111,24 @@ def converter(nos: list[dict], sessao: str | None, leitura: Leitura | None = Non
         if valor and papel != "link":
             extras.append(f'= "{valor[:config.TAMANHO_MAXIMO_DO_VALOR]}"')
         if str(_prop(no, "checked")) == "true" or _prop(no, "selected") is True:
-            extras.append("(marcado)")
+            extras.append(_("(marcado)"))
         if _prop(no, "disabled") is True:
-            extras.append("(desativado)")
+            extras.append(_("(desativado)"))
         if _prop(no, "expanded") is True:
-            extras.append("(aberto)")
+            extras.append(_("(aberto)"))
         if _prop(no, "required") is True:
-            extras.append("(obrigatório)")
+            extras.append(_("(obrigatório)"))
         if str(_prop(no, "invalid")) not in ("None", "false"):
-            extras.append("(inválido)")
+            extras.append(_("(inválido)"))
         if papel == "combobox":
             opcoes = opcoes_de(no)
             if opcoes:
                 corte = config.TAMANHO_MAXIMO_DA_OPCAO
                 mostradas = ", ".join(o if len(o) <= corte else o[:corte] + chr(0x2026)
                                       for o in opcoes[:config.MAXIMO_DE_OPCOES_MOSTRADAS])
-                resto = f" e mais {len(opcoes) - config.MAXIMO_DE_OPCOES_MOSTRADAS}" if len(opcoes) > config.MAXIMO_DE_OPCOES_MOSTRADAS else ""
-                extras.append(f"(opções: {mostradas}{resto})")
+                resto = _(" e mais {n}").format(n=len(opcoes) - config.MAXIMO_DE_OPCOES_MOSTRADAS) \
+                    if len(opcoes) > config.MAXIMO_DE_OPCOES_MOSTRADAS else ""
+                extras.append(_("(opções: {mostradas}{resto})").format(mostradas=mostradas, resto=resto))
         cauda = f" {' '.join(extras)}" if extras else ""
         return f'[{numero}] {config.PAPEIS_INTERATIVOS[papel]} "{nome[:config.TAMANHO_MAXIMO_DO_NOME]}"{cauda}'
 
@@ -202,7 +206,7 @@ def filtrar(linhas: list[Linha], modo: str = "completo", busca: str | None = Non
     elif modo == "completo":
         escolhidas = [l.texto for l in linhas]
     else:
-        raise ValueError(f'modo desconhecido: {modo!r} (use "completo", "itens" ou "texto")')
+        raise ValueError(_('modo desconhecido: {modo!r} (use "completo", "itens" ou "texto")').format(modo=modo))
     if not busca:
         return escolhidas
     alvo = _normalizar(busca)
@@ -231,7 +235,7 @@ def paginar(linhas: list[str], pagina: int, limite_tk: int) -> tuple[list[str], 
         gasto += custo
     total = len(paginas)
     if not 1 <= pagina <= total:
-        raise ValueError(f"página {pagina} não existe: a leitura tem {total} página(s)")
+        raise ValueError(_("página {pagina} não existe: a leitura tem {total} página(s)").format(pagina=pagina, total=total))
     return paginas[pagina - 1], total
 
 
