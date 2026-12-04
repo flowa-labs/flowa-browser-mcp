@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import ambiente
+from flowa_browser import sistema
 
 
 @dataclass
@@ -76,3 +77,26 @@ def _ler_versao(url_cdp: str) -> dict | None:
             return json.load(resposta)
     except (OSError, ValueError):
         return None
+
+
+def atalho_headless(pasta: Path) -> Path:
+    """Executable that starts the test Chrome headless with the arguments it receives (stands in for FLOWA_BROWSER_BIN)."""
+    if sistema.WINDOWS:
+        atalho = pasta / "navegador.cmd"
+        atalho.write_text(f'@"{ambiente.NAVEGADOR_BIN}" --headless=new %*\r\n', encoding="utf-8")
+    else:
+        atalho = pasta / "navegador.sh"
+        atalho.write_text(f'#!/bin/sh\nexec "{ambiente.NAVEGADOR_BIN}" --headless=new "$@"\n', encoding="utf-8")
+        atalho.chmod(0o755)
+    return atalho
+
+
+def matar(pid: int) -> None:
+    """Kill a process (and, on Windows, its tree) at once, as a crash would."""
+    if sistema.WINDOWS:
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    else:
+        import os
+        import signal
+        os.kill(pid, signal.SIGKILL)
+

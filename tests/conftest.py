@@ -51,7 +51,7 @@ class Flowa:
 
     def __call__(self, *args: str, script: str | None = None, dono: str | None = None) -> Saida:
         env = {**self._env, **({"FLOWA_BROWSER_OWNER": dono} if dono else {})}
-        p = subprocess.run([*COMANDO, *args], input=script, capture_output=True, text=True,
+        p = subprocess.run([*COMANDO, *args], input=script, capture_output=True, text=True, encoding="utf-8", errors="replace",
                            env=env, timeout=PRAZO_DO_COMANDO_S)
         return Saida(p.returncode, p.stdout, p.stderr)
 

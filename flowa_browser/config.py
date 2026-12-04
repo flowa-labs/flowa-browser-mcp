@@ -9,6 +9,8 @@ import re
 import sys
 from pathlib import Path
 
+from . import sistema
+
 RAIZ_DO_PROJETO = Path(__file__).resolve().parent.parent
 
 # Pasta própria da Flowa Browser. Curta de propósito: o socket do daemon
@@ -26,8 +28,8 @@ DIARIO_DE_SENHAS = CASA / "senhas.log"
 PASTA_DE_ENVIO = Path(os.environ.get("FLOWA_BROWSER_UPLOAD_DIR", CASA / "uploads"))
 
 # O motor é instalado como dependência, no mesmo ambiente Python deste pacote.
-MOTOR = Path(os.environ.get("FLOWA_BROWSER_ENGINE", Path(sys.executable).parent / "browser-harness"))
-NAVEGADOR = os.environ.get("FLOWA_BROWSER_BIN") or os.environ.get("CHROME_BIN", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+MOTOR = Path(os.environ.get("FLOWA_BROWSER_ENGINE") or sistema.executavel(Path(sys.executable).parent, "browser-harness"))
+NAVEGADOR = os.environ.get("FLOWA_BROWSER_BIN") or os.environ.get("CHROME_BIN") or sistema.navegador_padrao()
 NOME_DO_DAEMON = os.environ.get("FLOWA_BROWSER_DAEMON", "flowa-browser")
 LIMITE_DO_SOCKET_EM_BYTES = 104
 

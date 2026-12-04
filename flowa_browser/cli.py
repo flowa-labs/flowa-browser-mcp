@@ -20,16 +20,14 @@ Opção global: --real  usa o navegador do dia a dia (pede "Permitir" no navegad
 from __future__ import annotations
 
 import argparse
-import fcntl
 import json
 import os
-import socket
 import subprocess
 import sys
 import time
 import urllib.request
 
-from . import config, texto
+from . import config, sistema, texto
 
 PRELUDIO = (
     "import sys as _sys\n"
@@ -80,25 +78,19 @@ def _porta_aberta_pelo_processo() -> int | None:
     pid = _pid_do_perfil()
     if not pid:
         return None
-    saida = subprocess.run(["lsof", "-nP", "-a", "-p", str(pid), "-iTCP", "-sTCP:LISTEN", "-Fn"], capture_output=True, text=True).stdout
-    for linha in saida.splitlines():
-        if linha.startswith("n127.0.0.1:"):
-            porta = int(linha.rsplit(":", 1)[1])
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/version", timeout=1) as r:
-                    if r.status == 200:
-                        return porta
-            except OSError:
-                continue
+    for porta in sistema.portas_escutando(pid):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{porta}/json/version", timeout=1) as r:
+                if r.status == 200:
+                    return porta
+        except OSError:
+            continue
     return None
 
 
 def _pid_do_perfil() -> int | None:
     marca = f"--user-data-dir={config.PERFIL_DO_NAVEGADOR}"
-    for linha in subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout.splitlines():
-        if marca in linha and "--type=" not in linha:
-            return int(linha.split(None, 1)[0])
-    return None
+    return next((pid for pid, comando in sistema.processos() if marca in comando and "--type=" not in comando), None)
 
 
 def garantir_navegador_dedicado() -> str:
@@ -106,8 +98,7 @@ def garantir_navegador_dedicado() -> str:
     for pasta in (config.CASA, config.PERFIL_DO_NAVEGADOR):
         pasta.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(pasta, 0o700)
-    with open(config.CASA / "navegador.lock", "w") as trava:  # comando e MCP juntos: um abre, o outro adota
-        fcntl.flock(trava, fcntl.LOCK_EX)
+    with sistema.travar(config.CASA / "navegador.lock"):  # comando e MCP juntos: um abre, o outro adota
         return _abrir_ou_adotar()
 
 
@@ -121,11 +112,9 @@ def _abrir_ou_adotar() -> str:
     if vivo:
         return _registrar(vivo, _pid_do_perfil())
     (config.PERFIL_DO_NAVEGADOR / "DevToolsActivePort").unlink(missing_ok=True)
-    processo = subprocess.Popen(
-        [config.NAVEGADOR, f"--remote-debugging-port=0", f"--user-data-dir={config.PERFIL_DO_NAVEGADOR}",
-         "--no-first-run", "--no-default-browser-check", "--renderer-process-limit=1", "about:blank"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
-    )
+    processo = sistema.abrir_solto(
+        [config.NAVEGADOR, "--remote-debugging-port=0", f"--user-data-dir={config.PERFIL_DO_NAVEGADOR}",
+         "--no-first-run", "--no-default-browser-check", "--renderer-process-limit=1", "about:blank"])
     fim = time.time() + config.PRAZO_DO_NAVEGADOR_S
     while time.time() < fim:
         aberta = _navegador_do_perfil()
@@ -142,7 +131,7 @@ def fechar_navegador_dedicado() -> str:
     pid = _pid_do_perfil()
     if not pid:
         return "não achei o processo do navegador Flowa: nada foi fechado"
-    os.kill(pid, 15)
+    sistema.encerrar(pid)
     return "ok: navegador Flowa fechado"
 
 
@@ -159,7 +148,7 @@ def ambiente(real: bool) -> dict:
     env.update(config.TRAVA_DO_MOTOR)
     nome = "real" if real else config.NOME_DO_DAEMON
     caminho = config.PASTA_DE_EXECUCAO / f"bu-{nome}.sock"
-    if len(str(caminho).encode()) > config.LIMITE_DO_SOCKET_EM_BYTES:
+    if not sistema.WINDOWS and len(str(caminho).encode()) > config.LIMITE_DO_SOCKET_EM_BYTES:  # Windows uses a TCP port
         raise SystemExit(f"erro: a pasta de execução é longa demais para o socket do motor ({caminho}). Defina FLOWA_BROWSER_HOME mais curta.")
     for pasta in (config.PASTA_DO_MOTOR, config.PASTA_DE_EXECUCAO, config.PASTA_DO_MOTOR / "workspace"):
         pasta.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -169,6 +158,7 @@ def ambiente(real: bool) -> dict:
         "BH_AGENT_WORKSPACE": str(config.PASTA_DO_MOTOR / "workspace"),
         "BU_NAME": nome,
         "BH_OWNER": dono(),
+        "PYTHONUTF8": "1",  # the script goes to the engine as UTF-8, also on Windows
     })
     if not real:
         env["BU_CDP_URL"] = os.environ.get("FLOWA_BROWSER_CDP_URL") or garantir_navegador_dedicado()
@@ -240,6 +230,9 @@ def script_do_verbo(argv: list[str]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for fluxo in (sys.stdout, sys.stderr):  # same encoding as the engine (UTF-8), also when Windows pipes the output
+        if hasattr(fluxo, "reconfigure"):
+            fluxo.reconfigure(encoding="utf-8", errors="replace")
     argv = list(sys.argv[1:] if argv is None else argv)
     real = "--real" in argv
     argv = [a for a in argv if a != "--real"]
@@ -268,7 +261,7 @@ def main(argv: list[str] | None = None) -> int:
         print(__doc__)
         return 2
     try:
-        processo = subprocess.run([str(config.MOTOR)], input=PRELUDIO + corpo, text=True,
+        processo = subprocess.run([str(config.MOTOR)], input=PRELUDIO + corpo, text=True, encoding="utf-8",
                                   env=ambiente(real), timeout=config.PRAZO_DA_CHAMADA_S)
     except subprocess.TimeoutExpired:
         dica = (' Se o Google Chrome está mostrando "Permitir depuração remota?", clique em Permitir e repita.' if real else "")

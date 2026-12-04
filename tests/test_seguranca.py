@@ -9,6 +9,7 @@ from urllib.parse import quote, urlsplit
 import pytest
 
 import ambiente
+from apoio.navegador import atalho_headless, matar
 from apoio.servidor import ServidorDePaginas
 from flowa_browser import auditoria, mcp
 
@@ -157,7 +158,6 @@ def test_navegador_dedicado_e_adotado_e_porta_falsa_e_recusada(tmp_path):
     """Pelo caminho de produção, com um navegador headless: adota o que está vivo e não confia em quem ocupa a porta."""
     import os
     import shutil
-    import signal
     import subprocess
     import sys
     import threading
@@ -165,14 +165,12 @@ def test_navegador_dedicado_e_adotado_e_porta_falsa_e_recusada(tmp_path):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     casa = ambiente.PASTA_CURTA / f"nav{os.getpid()}"
-    atalho = tmp_path / "navegador.sh"
-    atalho.write_text(f'#!/bin/sh\nexec "{ambiente.NAVEGADOR_BIN}" --headless=new "$@"\n')
-    atalho.chmod(0o755)
+    atalho = atalho_headless(tmp_path)
     env = {**os.environ, "FLOWA_BROWSER_HOME": str(casa), "FLOWA_BROWSER_BIN": str(atalho)}
     env.pop("FLOWA_BROWSER_CDP_URL", None)
 
     def cli(*args):
-        return subprocess.run([sys.executable, "-m", "flowa_browser.cli", *args], capture_output=True, text=True, env=env, timeout=60).stdout
+        return subprocess.run([sys.executable, "-m", "flowa_browser.cli", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=60).stdout
 
     falso = None
     try:
@@ -181,7 +179,7 @@ def test_navegador_dedicado_e_adotado_e_porta_falsa_e_recusada(tmp_path):
         assert cli("navegador").split()[3] == primeiro  # adotou o vivo em vez de travar
         porta = int(primeiro.rsplit(":", 1)[1])
         pid = __import__("json").loads((casa / "navegador.json").read_text())["pid"]
-        os.kill(pid, signal.SIGKILL)  # trava: o arquivo da porta fica no perfil
+        matar(pid)  # trava: o arquivo da porta fica no perfil
         time.sleep(2)
 
         class Falso(BaseHTTPRequestHandler):
@@ -214,14 +212,12 @@ def test_navegador_reabre_depois_de_fechado_e_adota_o_de_porta_fixa(tmp_path):
     import time
 
     casa = ambiente.PASTA_CURTA / f"re{os.getpid()}"
-    atalho = tmp_path / "navegador.sh"
-    atalho.write_text(f'#!/bin/sh\nexec "{ambiente.NAVEGADOR_BIN}" --headless=new "$@"\n')
-    atalho.chmod(0o755)
+    atalho = atalho_headless(tmp_path)
     env = {**os.environ, "FLOWA_BROWSER_HOME": str(casa), "FLOWA_BROWSER_BIN": str(atalho)}
     env.pop("FLOWA_BROWSER_CDP_URL", None)
 
     def cli(*args):
-        return subprocess.run([sys.executable, "-m", "flowa_browser.cli", *args], capture_output=True, text=True, env=env, timeout=60).stdout
+        return subprocess.run([sys.executable, "-m", "flowa_browser.cli", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=60).stdout
 
     def url(saida):
         return next(p for p in saida.split() if p.startswith("http://127.0.0.1:"))

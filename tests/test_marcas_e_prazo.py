@@ -13,6 +13,7 @@ import pytest
 
 import ambiente  # (põe o projeto no caminho de importação)
 from flowa_browser import config, mcp
+from flowa_browser import sistema
 
 SO_LEITURA = {"ler", "console", "desempenho", "estilos"}
 
@@ -99,7 +100,7 @@ def test_mensagem_malformada_nao_derruba_o_servidor():
              '{"jsonrpc":"2.0","id":' + "9" * 5000 + ',"method":"ping"}']
     ping = '{"jsonrpc":"2.0","id":"vivo","method":"ping"}'
     entrada = "".join(caso + chr(10) + ping + chr(10) for caso in casos)
-    p = subprocess.run([sys.executable, "-m", "flowa_browser.mcp"], input=entrada, capture_output=True, text=True, timeout=60, cwd=ambiente.RAIZ)
+    p = subprocess.run([sys.executable, "-m", "flowa_browser.mcp"], input=entrada, capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=ambiente.RAIZ)
     respostas = [json.loads(linha) for linha in p.stdout.splitlines()]
     assert p.returncode == 0, p.stderr[-600:]
     assert sum(r.get("id") == "vivo" for r in respostas) == len(casos)
@@ -172,7 +173,9 @@ def test_estado_e_trocado_de_uma_vez(monkeypatch, tmp_path):
     monkeypatch.setattr(api.os, "replace", lambda a, b: (visto.append(destino.read_text()), trocar(a, b)))
     api._gravar_privado(destino, '{"v":2}')
     assert visto == ['{"v":1}'] and destino.read_text() == '{"v":2}'  # até a troca, quem lê vê o arquivo antigo inteiro
-    assert destino.stat().st_mode & 0o777 == 0o600 and [f.name for f in pasta.iterdir()] == ["aba.json"]
+    assert [f.name for f in pasta.iterdir()] == ["aba.json"]
+    if not sistema.WINDOWS:  # Windows has no Unix permissions
+        assert destino.stat().st_mode & 0o777 == 0o600
 
 
 def test_diario_ignora_linha_que_nao_e_registro(monkeypatch, tmp_path):

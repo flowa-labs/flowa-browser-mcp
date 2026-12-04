@@ -176,8 +176,11 @@ def _responder(ident, resultado=None, erro=None) -> None:
 
 
 def main() -> int:
+    # MCP is UTF-8 with one message per line; Windows would read and write in the local code page and with \r\n
     if hasattr(sys.stdin, "reconfigure"):
-        sys.stdin.reconfigure(errors="replace")  # byte inválido do cliente vira erro de JSON, não queda
+        sys.stdin.reconfigure(encoding="utf-8", errors="replace")  # byte inválido do cliente vira erro de JSON, não queda
+    if hasattr(sys.__stdout__, "reconfigure"):
+        sys.__stdout__.reconfigure(encoding="utf-8", newline="\n")
     for linha in sys.stdin:
         if not linha.strip():
             continue

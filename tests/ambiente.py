@@ -17,8 +17,10 @@ PASTA_PAGINAS = PASTA_TESTES / "paginas"
 PRELUDIO_DE_SCRIPT = PASTA_TESTES / "preludio_script.py"
 
 # --- Google Chrome de teste (headless, isolado do navegador real) ---------------
-NAVEGADOR_PADRAO_MACOS = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-NAVEGADOR_BIN = Path(os.environ.get("CHROME_BIN", NAVEGADOR_PADRAO_MACOS))
+sys.path.insert(0, str(RAIZ))
+from flowa_browser import sistema  # noqa: E402
+
+NAVEGADOR_BIN = Path(os.environ.get("CHROME_BIN") or sistema.navegador_padrao())
 JANELA_LARGURA = 1280
 JANELA_ALTURA = 800
 # Porta 0: o próprio navegador escolhe uma porta livre e a grava neste arquivo do
@@ -43,7 +45,7 @@ def opcoes_do_navegador(perfil: Path) -> list[str]:
 
 
 # --- Motor (browser-harness do ambiente do projeto, nunca o global) ----------
-MOTOR = Path(sys.executable).parent / "browser-harness"
+MOTOR = sistema.executavel(Path(sys.executable).parent, "browser-harness")
 # O daemon aparece na lista de processos com este trecho no comando.
 ASSINATURA_DO_DAEMON = "browser_harness.daemon"
 

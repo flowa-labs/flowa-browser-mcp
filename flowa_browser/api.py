@@ -10,7 +10,6 @@ Uso num script (`flowa-browser <<'PY' ... PY`):
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import io
 import json
 import os
@@ -24,7 +23,7 @@ from urllib.parse import parse_qsl, quote, quote_plus, unquote, unquote_plus, ur
 
 from browser_harness import helpers as _h
 
-from . import config, texto
+from . import config, sistema, texto
 from . import texto as _texto_mod
 
 __all__ = [
@@ -144,7 +143,7 @@ def _gravar_privado(caminho, conteudo: str) -> None:
         # meio caractere vindo do site vai como \udXXX: dentro de JSON volta igual na leitura, e a gravação não falha
         with os.fdopen(descritor, "w", encoding="utf-8", errors="backslashreplace") as f:
             f.write(conteudo)
-        os.replace(temporario, caminho)
+        sistema.trocar(temporario, caminho)
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(temporario)  # só sobra se a gravação falhou
@@ -304,8 +303,7 @@ def _coletar() -> int:
         registros.append({"t": "aviso", "texto": "o motor encheu a fila de eventos: pode haver chamadas perdidas"})
     if registros:
         caminho = _arquivo_do_diario()
-        with open(f"{caminho}.lock", "w") as trava:  # dois processos do mesmo dono: um acrescenta por vez, sem perder registro
-            fcntl.flock(trava, fcntl.LOCK_EX)
+        with sistema.travar(f"{caminho}.lock"):  # dois processos do mesmo dono: um acrescenta por vez, sem perder registro
             linhas = caminho.read_text(encoding="utf-8").splitlines() if caminho.exists() else []
             linhas += [json.dumps(r) for r in registros]  # em ASCII: U+2028 do site não parte a linha na releitura
             _gravar_privado(caminho, "\n".join(linhas[-config.MAXIMO_DE_LINHAS_DO_DIARIO:]) + "\n")

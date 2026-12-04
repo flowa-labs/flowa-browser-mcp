@@ -9,7 +9,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from . import config
+from . import config, sistema
 
 NOMES = {"performance": "desempenho", "accessibility": "acessibilidade", "best-practices": "boas práticas", "seo": "SEO"}
 
@@ -22,7 +22,7 @@ def auditar(url: str, url_cdp: str, celular: bool = True) -> str:
     porta = urlsplit(url_cdp).port
     with tempfile.TemporaryDirectory(prefix="flowa-lh-") as pasta:
         saida = Path(pasta) / "relatorio.json"
-        comando = ["npx", "-y", config.PACOTE_DO_LIGHTHOUSE, url, f"--port={porta}", "--output=json",
+        comando = [sistema.programa("npx"), "-y", config.PACOTE_DO_LIGHTHOUSE, url, f"--port={porta}", "--output=json",
                    f"--output-path={saida}", "--quiet", f"--only-categories={','.join(config.CATEGORIAS_DO_LIGHTHOUSE)}"]
         if not celular:
             comando.append("--preset=desktop")
