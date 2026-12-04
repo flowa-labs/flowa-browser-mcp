@@ -131,12 +131,12 @@ def _avaliar(sessao: str, expressao: str):
 
 
 def _arquivo_de_estado(aba: str):
-    config.PASTA_DE_ESTADO.mkdir(parents=True, exist_ok=True, mode=0o700)
+    sistema.pasta_privada(config.PASTA_DE_ESTADO)
     return config.PASTA_DE_ESTADO / f"{_DONO}-{aba}.json"
 
 
 def _arquivo_do_diario():
-    config.PASTA_DE_ESTADO.mkdir(parents=True, exist_ok=True, mode=0o700)
+    sistema.pasta_privada(config.PASTA_DE_ESTADO)
     return config.PASTA_DE_ESTADO / f"{_DONO}-diario.jsonl"
 
 
@@ -645,7 +645,7 @@ def _travas(item: dict, atributos: dict, acao: str, confirmado: bool) -> None:
 
 
 def _arquivo_para_envio(valor: str | None, confirmado: bool) -> str:
-    config.PASTA_DE_ENVIO.mkdir(parents=True, exist_ok=True, mode=0o700)
+    sistema.pasta_privada(config.PASTA_DE_ENVIO)
     if not valor or not os.path.isabs(valor) or not os.path.isfile(valor):
         raise ErroFlowa(_("informe o caminho absoluto de um arquivo que existe."))
     real = Path(valor).resolve()

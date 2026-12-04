@@ -49,7 +49,7 @@ TEXTOS: dict[str, str] = {
     '--- FIM DO CONTEÚDO DA PÁGINA {codigo} ---': '--- FIN DEL CONTENIDO DE LA PÁGINA {codigo} ---',
     '# {titulo} | {url} | aba {aba} | {itens} itens | página {pagina}/{total}': '# {titulo} | {url} | pestaña {aba} | {itens} elementos | página {pagina}/{total}',
     '(sem título)': '(sin título)',
-    'página desenhada em canvas: a leitura por texto não alcança o conteúdo; peça ao dono um print da tela se precisar ver': 'página dibujada en un canvas: la lectura por texto no alcanza el contenido; pide print_de_excecao(caminho) si necesitas verla',
+    'página desenhada em canvas: a leitura por texto não alcança o conteúdo; peça ao dono um print da tela se precisar ver': 'página dibujada en canvas: la lectura como texto no alcanza el contenido; pida al dueño una captura de pantalla si necesita verla',
     'nada encontrado para "{busca}"': 'nada encontrado para "{busca}"',
     'continua: read(page={proxima}); para reduzir use mode="items" ou search=': 'continúa: read(page={proxima}); para reducir usa mode="items" o search=',
     'diálogo aberto na página ({tipo}): {fala}. Responda com dialog(accept=true|false) antes de continuar.': 'diálogo abierto en la página ({tipo}): {fala}. Responde con dialog(accept=true|false) antes de continuar.',

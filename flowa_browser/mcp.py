@@ -140,11 +140,11 @@ def _chamar(nome, argumentos) -> tuple[str, bool]:
         if problema:
             return cli.PREFIXO_DE_ERRO + problema, True
         funcao, internos = interface.para_dentro(nome, argumentos)
+        if nome == "audit" and os.environ.get("FLOWA_BROWSER_REAL") == "1":  # before starting the engine on the everyday browser
+            return cli.PREFIXO_DE_ERRO + _("audit só funciona com o navegador Flowa, não com FLOWA_BROWSER_REAL=1."), True
         with contextlib.redirect_stdout(saida):  # the engine prints notices: stdout belongs to the protocol
             api = _motor()
             if nome == "audit":
-                if os.environ.get("FLOWA_BROWSER_REAL") == "1":
-                    return cli.PREFIXO_DE_ERRO + _("audit só funciona com o navegador Flowa, não com FLOWA_BROWSER_REAL=1."), True
                 from . import auditoria
                 relato = api._sem_segredos(auditoria.auditar(internos["url"], os.environ["BU_CDP_URL"], internos.get("celular", True)))
                 return relato, relato.startswith(cli.PREFIXO_DE_ERRO.strip())

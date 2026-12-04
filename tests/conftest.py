@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 import ambiente
+from flowa_browser import sistema
 from apoio.navegador import subir_navegador
 from apoio.servidor import ServidorDePaginas
 
@@ -58,9 +59,14 @@ class Flowa:
 
 @pytest.fixture(scope="session")
 def navegador_isolado(tmp_path_factory):
-    navegador = subir_navegador(tmp_path_factory.mktemp("perfil"))
+    # pytest creates its temporary folders with mode 0700 (an access list on Windows): the test Chrome gets a folder
+    # made like the dedicated browser's
+    perfil = sistema.pasta_privada(ambiente.PASTA_CURTA / f"perfil-{os.getpid()}")
+    navegador = subir_navegador(perfil)
     yield navegador
     navegador.encerrar()
+    shutil.rmtree(perfil, ignore_errors=True)  # folder created only by this fixture
+    (perfil.parent / f"{perfil.name}-navegador.log").unlink(missing_ok=True)
 
 
 @pytest.fixture(scope="session")
@@ -73,7 +79,7 @@ def paginas():
 @pytest.fixture(scope="session")
 def flowa(navegador_isolado):
     casa = PASTA_CURTA / str(os.getpid())
-    casa.mkdir(parents=True, exist_ok=True, mode=0o700)
+    sistema.pasta_privada(casa)
     yield Flowa(casa, navegador_isolado.url_cdp)
     navegador_isolado.encerrar()  # o daemon de teste sai sozinho quando o navegador fecha
     shutil.rmtree(casa, ignore_errors=True)  # pasta criada por esta fixture, só com arquivos do teste

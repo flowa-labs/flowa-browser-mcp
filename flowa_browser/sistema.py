@@ -59,6 +59,18 @@ def travar(caminho: Path | str):
                 fcntl.flock(arquivo, fcntl.LOCK_UN)
 
 
+def pasta_privada(caminho: Path) -> Path:
+    """Create a folder only the user can read. On macOS and Linux that is mode 0700. On Windows the folder inherits the
+    user folder's permissions instead: since Python 3.13, mode 0700 there becomes an explicit access list, and a Chrome
+    profile in such a folder may not start."""
+    if WINDOWS:
+        caminho.mkdir(parents=True, exist_ok=True)
+    else:
+        caminho.mkdir(parents=True, exist_ok=True, mode=0o700)
+        os.chmod(caminho, 0o700)
+    return caminho
+
+
 def trocar(origem: str, destino: Path | str) -> None:
     """os.replace, retried on Windows while another process is reading the destination."""
     for _ in range(_TENTATIVAS_DE_TROCA if WINDOWS else 1):
@@ -167,6 +179,13 @@ def executavel(pasta: Path, nome: str) -> Path:
 def programa(nome: str) -> str:
     """A program from the PATH only, never from the current folder (Windows looks there first); on Windows `npx` is
     `npx.cmd` and is not found without the extension."""
-    pastas = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p and p != "." and Path(p).is_absolute()]
-    achado = shutil.which(nome, path=os.pathsep.join(pastas)) if pastas else None
-    return achado or nome
+    # shutil.which on Windows puts the current folder first even with path=, so the search is done here
+    extensoes = [""] + (os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").lower().split(";") if WINDOWS else [])
+    for pasta in os.environ.get("PATH", "").split(os.pathsep):
+        if not pasta or not Path(pasta).is_absolute():
+            continue
+        for extensao in extensoes:
+            caminho = Path(pasta) / f"{nome}{extensao}"
+            if caminho.is_file() and (WINDOWS or os.access(caminho, os.X_OK)):
+                return str(caminho)
+    return nome

@@ -109,8 +109,7 @@ def _pid_do_perfil() -> int | None:
 def garantir_navegador_dedicado() -> str:
     """Devolve a URL de CDP do navegador Flowa, abrindo-o se preciso."""
     for pasta in (config.CASA, config.PERFIL_DO_NAVEGADOR):
-        pasta.mkdir(parents=True, exist_ok=True, mode=0o700)
-        os.chmod(pasta, 0o700)
+        sistema.pasta_privada(pasta)
     with sistema.travar(config.CASA / "navegador.lock"):  # comando e MCP juntos: um abre, o outro adota
         return _abrir_ou_adotar()
 
@@ -166,7 +165,7 @@ def ambiente(real: bool) -> dict:
         raise SystemExit(PREFIXO_DE_ERRO + _("a pasta de execução é longa demais para o socket do motor ({caminho}). "
                                              "Defina FLOWA_BROWSER_HOME mais curta.").format(caminho=caminho))
     for pasta in (config.PASTA_DO_MOTOR, config.PASTA_DE_EXECUCAO, config.PASTA_DO_MOTOR / "workspace"):
-        pasta.mkdir(parents=True, exist_ok=True, mode=0o700)
+        sistema.pasta_privada(pasta)
     env.update({
         "BH_HOME": str(config.PASTA_DO_MOTOR),
         "BH_RUNTIME_DIR": str(config.PASTA_DE_EXECUCAO),
