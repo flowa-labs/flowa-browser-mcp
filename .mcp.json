@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "flowa-browser": {
+      "command": "uvx",
+      "args": [
+        "flowa-browser-mcp"
+      ]
+    }
+  }
+}

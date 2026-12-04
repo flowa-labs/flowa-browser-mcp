@@ -1,5 +1,7 @@
 # Flowa Browser MCP
 
+[![Flowa Browser MCP no Glama](https://glama.ai/mcp/servers/flowa-labs/flowa-browser-mcp/badges/score.svg)](https://glama.ai/mcp/servers/flowa-labs/flowa-browser-mcp)
+
 Servidor MCP e comando que deixam um agente de IA usar o navegador lendo a página como texto com itens numerados. A leitura não usa print. As conferências de segurança reduzem erros, mas não são uma barreira de segurança.
 
 ## Instalar
