@@ -61,8 +61,8 @@ def travar(caminho: Path | str):
 
 def pasta_privada(caminho: Path) -> Path:
     """Create a folder only the user can read. On macOS and Linux that is mode 0700. On Windows the folder inherits the
-    user folder's permissions instead: since Python 3.13, mode 0700 there becomes an explicit access list, and a Chrome
-    profile in such a folder may not start."""
+    user folder's permissions instead: with mode 0700, Chrome did not start its profile on Windows with Python 3.14.10
+    (seen in CI, 04/12/2026; Python 3.12 was not affected)."""
     if WINDOWS:
         caminho.mkdir(parents=True, exist_ok=True)
     else:
